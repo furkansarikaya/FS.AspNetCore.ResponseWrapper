@@ -1,0 +1,302 @@
+# Error handling
+
+Every error path produces the same response shape:
+
+| Source | Example |
+|---|---|
+| Unhandled exception | `throw new NotFoundException("User", id)` |
+| `Result` / `Result<T>` failure | `return Error.NotFound("...")` |
+| MVC result with status ≥ 400 | `NotFound()`, `BadRequest("...")`, `Problem(...)`, `StatusCode(503)` |
+| `[ApiController]` model validation | automatic 400 |
+| Minimal API error result | `TypedResults.NotFound()`, `TypedResults.ValidationProblem(...)` |
+
+## Setup
+
+```csharp
+builder.Services.AddResponseWrapper();
+
+var app = builder.Build();
+app.UseExceptionHandler();   // first middleware
+```
+
+`AddResponseWrapper` registers an `IExceptionHandler` and calls `AddProblemDetails()`. `app.UseExceptionHandler()`
+activates it. Nothing is written if the response has already started (for example, a streamed response that fails
+half-way); the handler logs a warning and leaves the exception to the framework.
+
+## The error envelope
+
+```json
+{
+  "success": false,
+  "data": null,
+  "message": "The request conflicts with the current state of the resource",
+  "errors": ["Email ada@example.com is already registered"],
+  "metadata": {
+    "requestId": "0HNQJMBO1BC0R:00000001",
+    "timestamp": "2026-12-06T16:06:51.321443Z",
+    "executionTimeMs": 0,
+    "version": "1.0",
+    "correlationId": "648887c7d89ceb9c166862b36749046e",
+    "path": "/api/users/conflict",
+    "method": "GET"
+  },
+  "statusCode": "CONFLICT"
+}
+```
+
+- `message` — client-safe text. For domain exceptions it is the configured message for the status
+  ([ErrorMessageConfiguration](configuration.md#errormessageconfiguration)); the exception text goes to `errors`.
+- `statusCode` — the error code: the exception's own `Code`, else the registered code, else a default per status
+  (`BAD_REQUEST`, `NOT_FOUND`, `HTTP_402`, ...).
+- `errors` — the detail messages, or the field messages flattened.
+- `validationErrors` — field → messages, for validation failures only.
+- `metadata` — the same request metadata as success responses (no `pagination`; `IResponseContext` is not applied).
+
+## Built-in exceptions
+
+Namespace `FS.AspNetCore.ResponseWrapper.Exceptions`. All derive from `ApplicationExceptionBase`, which carries an
+optional `Code`.
+
+| Exception | Status | Default code | `message` | `errors` |
+|---|---|---|---|---|
+| `ValidationException` | 400 | `VALIDATION_ERROR` | configured validation message | field messages; also `validationErrors` |
+| `BadRequestException` | 400 | `BAD_REQUEST` | exception message | exception message |
+| `BusinessException` | 400 | `BUSINESS_RULE_VIOLATION` | configured business-rule message | exception message |
+| `UnauthorizedException` | 401 | `UNAUTHORIZED` | configured 401 message | exception message |
+| `ForbiddenAccessException` | 403 | `FORBIDDEN` | configured 403 message | exception message |
+| `NotFoundException` | 404 | `NOT_FOUND` | configured 404 message | exception message |
+| `TimeoutException` | 408 | `TIMEOUT` | configured 408 message | exception message |
+| `ConflictException` | 409 | `CONFLICT` | configured 409 message | exception message |
+| `TooManyRequestsException` | 429 | `TOO_MANY_REQUESTS` | configured 429 message | exception message |
+| `ServiceUnavailableException` | 503 | `SERVICE_UNAVAILABLE` | configured 503 message | exception message |
+| `CustomHttpStatusException` | `HttpStatusCode` | given code, else `HTTP_{status}` | exception message | exception message |
+
+```csharp
+throw new NotFoundException("User", 42);                        // "User (42) was not found."
+throw new BusinessException("Credit limit exceeded", "CREDIT_LIMIT");
+throw new ValidationException(new Dictionary<string, string[]>
+{
+    ["email"] = ["Email is already taken"],
+});
+throw new CustomHttpStatusException("Payment required", 402, "PAYMENT_REQUIRED");
+```
+
+### System exceptions
+
+Messages of framework exceptions can contain paths, host names or SQL, so they are never shown:
+
+| Exception | Status | Code |
+|---|---|---|
+| `UnauthorizedAccessException` | 401 | `UNAUTHORIZED` |
+| `ArgumentException` (and derived) | 500 | `INVALID_ARGUMENT` |
+| `InvalidOperationException` | 500 | `INVALID_OPERATION` |
+| `NotSupportedException` | 500 | `NOT_SUPPORTED` |
+| `System.TimeoutException` | 500 | `TIMEOUT` |
+| `ApplicationException` | 500 | `APPLICATION_ERROR` |
+| anything else | 500 | `INTERNAL_ERROR` |
+
+A 500 response never contains exception text:
+
+```json
+{
+  "success": false,
+  "data": null,
+  "message": "An unexpected error occurred",
+  "errors": ["An unexpected error occurred"],
+  "metadata": { "...": "..." },
+  "statusCode": "INVALID_OPERATION"
+}
+```
+
+The exception, with its stack trace, is logged at `Error` level. 4xx exceptions are logged at `Debug`.
+
+## Custom mappings
+
+Register your own exception types — or change built-in ones — on the options:
+
+```csharp
+builder.Services.AddResponseWrapper(options =>
+{
+    // Own exception, message built from the exception
+    options.MapException<PaymentDeclinedException>(402, "PAYMENT_DECLINED",
+        message: ex => $"Payment declined: {ex.Reason}");
+
+    // Framework exception to 404 with the default code (NOT_FOUND) and message
+    options.MapException<KeyNotFoundException>(404);
+
+    // Show the exception message (only for exceptions whose text is written for clients)
+    options.MapException<DomainRuleException>(422, "DOMAIN_RULE", exposeMessage: true);
+
+    // Field-level errors
+    options.MapException<ImportException>(400, "IMPORT_FAILED",
+        validationErrors: ex => ex.Errors);
+});
+```
+
+```json
+{
+  "success": false,
+  "data": null,
+  "message": "Payment declined: insufficient funds",
+  "errors": ["Payment declined: insufficient funds"],
+  "metadata": { "...": "..." },
+  "statusCode": "PAYMENT_DECLINED"
+}
+```
+
+| Parameter | Meaning |
+|---|---|
+| `httpStatus` | 400–599 |
+| `code` | default `statusCode`; an `ApplicationExceptionBase.Code` on the instance wins; `null` uses the default code of the status |
+| `message` | builds the client message from the exception |
+| `exposeMessage` | use `Exception.Message` as message and error; leave `false` for exceptions that may carry internal details |
+| `validationErrors` | field → messages, written to `validationErrors` |
+
+Resolution walks the exception's type hierarchy: the most derived registered type wins, so a mapping for
+`ArgumentNullException` is preferred over the built-in `ArgumentException` mapping. The result is cached per exception
+type. Registering a type again replaces its mapping.
+
+### Exception data keys
+
+Exceptions you cannot change can still steer the response through `Exception.Data`:
+
+| Key | Effect |
+|---|---|
+| `Data["ErrorCode"] = "MY_CODE"` | sets `statusCode` |
+| `Data["ExposeMessage"] = true` | uses the exception message as `message`; a 5xx status becomes 400 |
+
+## Validation
+
+### `[ApiController]` model validation
+
+Model-state errors become a 400 error envelope with `validationErrors`, `statusCode: "VALIDATION_ERROR"` and the
+configured validation message.
+
+### `ValidationException`
+
+```csharp
+throw new ValidationException(new Dictionary<string, string[]>
+{
+    ["email"] = ["Email is already taken"],
+});
+
+// or property/message pairs, grouped by property
+throw new ValidationException([new KeyValuePair<string, string>("email", "Email is already taken")]);
+```
+
+### FluentValidation
+
+```bash
+dotnet add package FS.AspNetCore.ResponseWrapper.FluentValidation
+```
+
+```csharp
+using FS.AspNetCore.ResponseWrapper.FluentValidation;
+
+// Map FluentValidation.ValidationException (thrown by ValidateAndThrow) to a 400 validation envelope
+builder.Services.AddResponseWrapper(options => options.MapFluentValidation());
+
+// Or convert a result yourself
+var result = await validator.ValidateAsync(request);
+result.ThrowIfInvalid();                       // throws ResponseWrapper's ValidationException
+var exception = result.ToValidationException(); // or build it without throwing
+```
+
+```json
+{
+  "success": false,
+  "data": null,
+  "message": "Validation errors occurred",
+  "errors": ["'Name' must not be empty.", "'Email' is not a valid email address."],
+  "validationErrors": {
+    "Name": ["'Name' must not be empty."],
+    "Email": ["'Email' is not a valid email address."]
+  },
+  "metadata": { "...": "..." },
+  "statusCode": "VALIDATION_ERROR"
+}
+```
+
+## Error results
+
+MVC results with status ≥ 400 are converted:
+
+| Result | `message` | `data` |
+|---|---|---|
+| `NotFound()`, `Unauthorized()`, `StatusCode(503)` | configured message for the status | `null` |
+| `BadRequest("text")` | `text` | `null` |
+| `Problem(detail: "...")` / `ProblemDetails` | `Detail`, else `Title` | `null` |
+| `ValidationProblem(...)` | configured validation message (or `Detail`) | `null`, with `validationErrors` |
+| `BadRequest(someObject)` | configured message for the status | `someObject` |
+
+Minimal API typed results with status ≥ 400 follow the same rules (see [Minimal APIs](minimal-apis.md)).
+
+## ProblemDetails mode
+
+```csharp
+builder.Services.AddResponseWrapper(o => o.ErrorFormat = ErrorResponseFormat.ProblemDetails);
+```
+
+Error responses are then RFC 9457 `application/problem+json`, written through `IProblemDetailsService` (so
+`AddProblemDetails(o => o.CustomizeProblemDetails = ...)` applies). Success responses keep the envelope.
+
+```json
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+  "title": "Resource not found",
+  "status": 404,
+  "code": "NOT_FOUND",
+  "requestId": "0HNQJMC1KTOIH:00000001",
+  "correlationId": "8f0ede47d58a7e6a2d0a3bdaf86e349b",
+  "errors": ["User (9) was not found."],
+  "traceId": "00-8f0ede47d58a7e6a2d0a3bdaf86e349b-b2dd6367dd526205-02"
+}
+```
+
+For validation errors, `errors` is the field dictionary, as in `HttpValidationProblemDetails`:
+
+```json
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+  "title": "Validation errors occurred",
+  "status": 400,
+  "traceId": "00-91b0e08cbd37ff670a21a413c9fd48f2-6e8d1015e538535f-02",
+  "code": "VALIDATION_ERROR",
+  "requestId": "0HNQJMC1KTOII:00000001",
+  "correlationId": "91b0e08cbd37ff670a21a413c9fd48f2",
+  "errors": { "email": ["Email is already taken"] }
+}
+```
+
+An MVC error result whose body is an arbitrary object (`BadRequest(someObject)`) is left as the application wrote it in
+this mode, because ProblemDetails has no place for it.
+
+## Endpoints that are not wrapped
+
+Exceptions from endpoints the wrapper does not wrap — a Minimal API endpoint without `.WithResponseWrapper()`, a
+controller without `[ApiController]` (while `WrapOnlyApiControllers` is on), a Razor page — get RFC 9457 ProblemDetails
+instead of an envelope. The registry still decides the status and code, so a `NotFoundException` stays a 404:
+
+```json
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+  "title": "Resource not found",
+  "status": 404,
+  "code": "NOT_FOUND",
+  "requestId": "0HNQJMBO1BC1F:00000001",
+  "correlationId": "aade44f2c17dd6fd73340374ff575e3e",
+  "errors": ["Order (7) was not found."],
+  "traceId": "00-aade44f2c17dd6fd73340374ff575e3e-6f78c124fae54059-02"
+}
+```
+
+Requests that matched no endpoint (failures in middleware or routing) use the configured `ErrorFormat`.
+
+The handler does not handle the exception at all when `WrapErrorResponses` is `false`, the path is in `ExcludedPaths`,
+the endpoint has `[SkipApiResponseWrapper]` / `.SkipResponseWrapper()`, or the response has started. The next
+`IExceptionHandler`, or the framework's default ProblemDetails response, handles it then.
+
+## The obsolete middleware
+
+`GlobalExceptionHandlingMiddleware` still exists, marked `[Obsolete]`, and uses the same writer. Remove its registration
+and call `app.UseExceptionHandler()` instead.

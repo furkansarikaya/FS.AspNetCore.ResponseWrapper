@@ -1,0 +1,122 @@
+# OpenAPI
+
+Wrapped endpoints return `ApiResponse<T>`, not `T`. The OpenAPI packages make the generated document say so, for
+`Microsoft.AspNetCore.OpenApi`, Swashbuckle and NSwag. All three produce the same shape and use the same rule as the
+runtime to decide which operations are wrapped.
+
+| Package | Generator | Registration |
+|---|---|---|
+| `FS.AspNetCore.ResponseWrapper.OpenApi` | `Microsoft.AspNetCore.OpenApi` 11 | `AddResponseWrapperOpenApi()` or `OpenApiOptions.AddResponseWrapper()` |
+| `FS.AspNetCore.ResponseWrapper.OpenApi.Scalar` | Scalar 3 UI over the package above | `MapResponseWrapperScalar()` |
+| `FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle` | Swashbuckle.AspNetCore 11 | `AddResponseWrapperSwashbuckle()` |
+| `FS.AspNetCore.ResponseWrapper.OpenApi.NSwag` | NSwag 14 | `AddResponseWrapperNSwag()` + `settings.AddResponseWrapper(sp)` |
+
+## Microsoft.AspNetCore.OpenApi
+
+```csharp
+builder.Services.AddResponseWrapper();
+builder.Services.AddOpenApi();
+builder.Services.AddResponseWrapperOpenApi();          // every AddOpenApi(...) document
+
+var app = builder.Build();
+app.UseExceptionHandler();
+app.MapOpenApi();                                       // /openapi/v1.json
+app.MapControllers();
+```
+
+To document the envelope in one document only, use the `OpenApiOptions` extension instead:
+
+```csharp
+builder.Services.AddOpenApi("internal", o => o.AddResponseWrapper());
+```
+
+### Scalar
+
+```csharp
+builder.Services.AddResponseWrapperOpenApi();
+
+app.MapOpenApi();
+app.MapResponseWrapperScalar();                         // /scalar/{documentName}
+app.MapResponseWrapperScalar("/docs", o => o.WithTitle("Orders API"));
+```
+
+`MapResponseWrapperScalar(endpointPrefix = "/scalar", configure)` keeps your title and route; Scalar appends the document
+name to the prefix. `ScalarOptions.WithResponseWrapperDefaults()` applies the package defaults (C# `HttpClient` snippets,
+schema properties in declaration order) when you call `MapScalarApiReference` yourself.
+
+## Swashbuckle
+
+```csharp
+builder.Services.AddResponseWrapper();
+builder.Services.AddSwaggerGen();
+builder.Services.AddResponseWrapperSwashbuckle();
+
+app.UseSwagger();
+app.UseSwaggerUI();
+```
+
+## NSwag
+
+```csharp
+builder.Services.AddResponseWrapper();
+builder.Services.AddResponseWrapperNSwag();
+builder.Services.AddOpenApiDocument((settings, sp) => settings.AddResponseWrapper(sp));
+
+app.UseOpenApi();
+app.UseSwaggerUi();
+```
+
+## What the document contains
+
+**Which operations are wrapped.** The packages call `ResponseWrapperEndpoints.IsWrapped(...)`, the rule the runtime uses:
+`[ApiController]` actions (every action when `WrapOnlyApiControllers = false`), minimal endpoints with
+`.WithResponseWrapper()` or a `Result`/`Result<T>` return type, minus `[SkipApiResponseWrapper]` / `.SkipResponseWrapper()`.
+`ExcludedPaths`, `ExcludedTypes`, `WrapSuccessResponses`, `WrapErrorResponses` and `ErrorFormat` are applied on top.
+Operations that are not wrapped are left exactly as the generator produced them.
+
+**Success responses.** `T` becomes a component named `ApiResponseOf{T}`, for example `ApiResponseOfUserDto`,
+`ApiResponseOfListOfUserDto`:
+
+```json
+"ApiResponseOfUserDto": {
+  "required": [ "success" ],
+  "type": "object",
+  "properties": {
+    "success": { "type": "boolean" },
+    "data": { "$ref": "#/components/schemas/UserDto" },
+    "message": { "type": [ "null", "string" ] },
+    "statusCode": { "type": [ "null", "string" ] },
+    "metadata": { "$ref": "#/components/schemas/ResponseMetadata" }
+  }
+}
+```
+
+Page types (`IPagedResult<T>`, strict duck-typed pages, `MapPagination` sources — decided by
+`ResponseWrapperEndpoints.GetPageItemType`) become `ApiResponseOfPageOf{Item}` with `data: { items: Item[] }` and the
+paging values under `metadata.pagination`. `ResponseMetadata`, `PaginationMetadata` and `QueryMetadata` are shared
+components. Property names follow the application's JSON naming policy.
+
+**Error responses.** Every declared response with status ≥ 400 (`[ProducesResponseType(404)]`, `.ProducesProblem(404)`,
+`.ProducesValidationProblem()`) uses the shared `ApiErrorResponse` component: `success`, `data` (null), `message`,
+`statusCode`, `errors`, `validationErrors`, `metadata`. With `ErrorFormat = ErrorResponseFormat.ProblemDetails`, errors are
+documented as `application/problem+json` with the framework's `ProblemDetails` (`HttpValidationProblemDetails` for
+validation) schema plus the extensions the runtime writes: `code`, `requestId`, `correlationId`, `errors`, `traceId`.
+
+**Server errors.** Wrapped operations that declare no 500 get one with the error schema. Turn it off per package:
+
+```csharp
+builder.Services.AddResponseWrapperOpenApi(o => o.DocumentServerError = false);
+```
+
+| Option (`ResponseWrapperOpenApiOptions`) | Default | Meaning |
+|---|---|---|
+| `DocumentServerError` | `true` | Add a 500 error response to wrapped operations that don't declare one |
+
+## Notes
+
+- Declare error responses on your endpoints (`[ProducesResponseType]`, `.ProducesProblem()`); the packages wrap what is
+  declared and add only the 500. A `Result<T>` endpoint reports `200 → T` through ApiExplorer; add the error statuses it
+  can return yourself.
+- A non-generic `Result` endpoint is documented as `200` without a body, although the runtime writes an envelope with
+  `data: null`.
+- Schemas of types replaced by the envelope (for example `PagedResultOfUserDto`) can remain in `components` unreferenced.

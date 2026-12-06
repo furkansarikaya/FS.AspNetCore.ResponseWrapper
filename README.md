@@ -3,297 +3,365 @@
 [![NuGet Version](https://img.shields.io/nuget/v/FS.AspNetCore.ResponseWrapper.svg)](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/FS.AspNetCore.ResponseWrapper.svg)](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper)
 [![GitHub License](https://img.shields.io/github/license/furkansarikaya/FS.AspNetCore.ResponseWrapper)](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/LICENSE)
-[![GitHub Stars](https://img.shields.io/github/stars/furkansarikaya/FS.AspNetCore.ResponseWrapper.svg)](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/stargazers)
 
-**Enterprise-grade API response wrapper for ASP.NET Core - standardize your APIs with zero code changes.**
+Wraps ASP.NET Core responses — MVC controllers and Minimal APIs — in one JSON envelope:
 
-Transform your raw controller responses into rich, metadata-enhanced API responses automatically. Add comprehensive error handling, request tracking, pagination support, and enterprise features without modifying existing code.
-
-## 🎯 Why Use This?
-
-**Problem**: Your API returns inconsistent response formats, lacks proper error handling, and provides no request tracking or metadata.
-
-**Solution**: Add one NuGet package and 2 lines of code - get enterprise-grade API responses automatically.
-
-```csharp
-// Before
-public async Task<User> GetUser(int id) => await _userService.GetUserAsync(id);
-
-// After (no code changes needed!)
-public async Task<User> GetUser(int id) => await _userService.GetUserAsync(id);
+```
+{ success, data, message, statusCode, errors, validationErrors, metadata }
 ```
 
-**Automatic transformation:**
+Your actions keep returning plain objects. The wrapper adds the envelope, request metadata (request id, correlation id,
+timing, pagination) and turns exceptions, `Result<T>` failures and 4xx/5xx results into error envelopes — or into
+RFC 9457 ProblemDetails if you prefer.
+
+Targets **.NET 11** (`net11.0`). The core package has no NuGet dependencies.
+
+- [The envelope](#the-envelope)
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Message, statusCode and metadata](#message-statuscode-and-metadata)
+- [Result pattern or exceptions](#result-pattern-or-exceptions)
+- [Exception mapping](#exception-mapping)
+- [Pagination](#pagination)
+- [Privacy defaults](#privacy-defaults)
+- [Telemetry](#telemetry)
+- [Packages](#packages)
+- [Documentation](#documentation)
+
+## The envelope
+
+The responses below were captured from a running application.
+
+**Success** — `data` is your object, serialized with your application's `JsonOptions` (camelCase by default). The
+wrapper never strips or re-shapes it.
+
 ```json
 {
   "success": true,
-  "data": { "id": 1, "name": "John Doe" },
+  "data": { "id": 1, "name": "Ada Lovelace", "email": "ada@example.com" },
   "metadata": {
-    "requestId": "550e8400-e29b-41d4-a716-446655440000",
-    "timestamp": "2025-01-15T10:30:45.123Z",
-    "executionTimeMs": 42,
+    "requestId": "0HNQJMBO1BC0H:00000001",
+    "timestamp": "2026-12-06T16:06:50.76836Z",
+    "executionTimeMs": 10,
+    "version": "1.0",
+    "correlationId": "044b0e73626c5938ae959d0278b731e7",
     "path": "/api/users/1",
     "method": "GET"
   }
 }
 ```
 
-## ✨ Key Features
+**Error** — `message` is client-safe, `statusCode` is a machine-readable code, `errors` lists the details.
 
-- ✅ **Zero Code Changes** - Works with existing controllers automatically
-- 🔄 **Automatic Response Wrapping** - Consistent format for all endpoints
-- 🚨 **Global Error Handling** - 12 built-in exception types with error codes
-- ⏱️ **Performance Monitoring** - Automatic execution time tracking
-- 📄 **Universal Pagination** - Works with ANY pagination library (duck typing)
-- 🏷️ **Smart Metadata Extraction** - StatusCode, Message, and custom metadata
-- 🔍 **Request Tracing** - Correlation IDs for distributed systems
-- 🎛️ **Highly Configurable** - Control every aspect of wrapping behavior
-- 🛡️ **Production-Ready** - .NET 10.0 support, minimal overhead
+```json
+{
+  "success": false,
+  "data": null,
+  "message": "Resource not found",
+  "errors": ["User (9) was not found."],
+  "metadata": {
+    "requestId": "0HNQJMBO1BC0I:00000001",
+    "timestamp": "2026-12-06T16:06:50.82965Z",
+    "executionTimeMs": 5,
+    "version": "1.0",
+    "correlationId": "bb3266037b238790ddab7c2d2d0799e1",
+    "path": "/api/users/9",
+    "method": "GET"
+  },
+  "statusCode": "NOT_FOUND"
+}
+```
 
-## 📦 Quick Start
+**Validation error** — field errors are in `validationErrors`; `errors` holds the same messages as a flat list.
 
-### 1. Install Package
+```json
+{
+  "success": false,
+  "data": null,
+  "message": "Validation errors occurred",
+  "errors": ["The Name field is required.", "The Email field is not a valid e-mail address."],
+  "validationErrors": {
+    "Name": ["The Name field is required."],
+    "Email": ["The Email field is not a valid e-mail address."]
+  },
+  "metadata": { "requestId": "0HNQJMBO1BC0L:00000001", "...": "..." },
+  "statusCode": "VALIDATION_ERROR"
+}
+```
+
+**Paged** — the page's items stay in `data.items`, the paging values move to `metadata.pagination`.
+
+```json
+{
+  "success": true,
+  "data": { "items": [{ "id": 1, "name": "Keyboard" }, { "id": 2, "name": "Mouse" }] },
+  "metadata": {
+    "requestId": "0HNQJMBO1BC0J:00000001",
+    "...": "...",
+    "pagination": {
+      "page": 2, "pageSize": 2, "totalPages": 3, "totalItems": 6,
+      "hasNextPage": true, "hasPreviousPage": true
+    }
+  }
+}
+```
+
+**ProblemDetails mode** — with `options.ErrorFormat = ErrorResponseFormat.ProblemDetails`, errors are written as RFC 9457
+(`application/problem+json`) with the extensions `code`, `requestId`, `correlationId` and `errors`. Success responses
+keep the envelope.
+
+```json
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+  "title": "Resource not found",
+  "status": 404,
+  "code": "NOT_FOUND",
+  "requestId": "0HNQJMC1KTOIH:00000001",
+  "correlationId": "8f0ede47d58a7e6a2d0a3bdaf86e349b",
+  "errors": ["User (9) was not found."],
+  "traceId": "00-8f0ede47d58a7e6a2d0a3bdaf86e349b-b2dd6367dd526205-02"
+}
+```
+
+## Install
 
 ```bash
 dotnet add package FS.AspNetCore.ResponseWrapper
 ```
 
-### 2. Configure (2 lines of code)
+## Quick start
 
 ```csharp
-// Program.cs
+using FS.AspNetCore.ResponseWrapper;
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
-builder.Services.AddResponseWrapper(); // 👈 Line 1
+builder.Services.AddResponseWrapper();
 
 var app = builder.Build();
 
-app.UseMiddleware<GlobalExceptionHandlingMiddleware>(); // 👈 Line 2 (optional but recommended)
-app.UseHttpsRedirection();
-app.UseAuthorization();
-app.MapControllers();
+app.UseExceptionHandler();   // exceptions → error envelopes
+
+app.MapControllers();        // [ApiController] controllers are wrapped
+
+// Minimal APIs opt in per endpoint or per group
+var orders = app.MapGroup("/orders").WithResponseWrapper();
+orders.MapGet("/{id:int}", (int id) => new Order(id, 99.90m));
 
 app.Run();
+
+record Order(int Id, decimal Total);
 ```
-
-### 3. That's It! 🎉
-
-Your existing controllers now return wrapped responses automatically:
 
 ```csharp
 [ApiController]
-[Route("api/[controller]")]
-public class UsersController : ControllerBase
+[Route("api/users")]
+public class UsersController(IUserService users) : ControllerBase
 {
-    [HttpGet("{id}")]
-    public async Task<User> GetUser(int id)
-    {
-        var user = await _userService.GetUserAsync(id);
-        if (user == null)
-            throw new NotFoundException("User", id);
-        return user;
-    }
+    [HttpGet("{id:int}")]
+    public async Task<UserDto> Get(int id) =>
+        await users.FindAsync(id) ?? throw new NotFoundException("User", id);
 }
 ```
 
-**Success Response:**
+- `AddResponseWrapper()` registers the MVC filter, the Minimal API filter, the exception handler and
+  `AddProblemDetails()`. It is safe to call more than once.
+- `app.UseExceptionHandler()` activates the exception handler. Put it first in the pipeline.
+- MVC: controllers with `[ApiController]` (class or assembly level) are wrapped. Set `WrapOnlyApiControllers = false`
+  to wrap every controller.
+- Minimal APIs: `.WithResponseWrapper()` on a route or group; `.SkipResponseWrapper()` opts one endpoint out. Typed
+  results keep their status and headers (`Created` keeps `Location`), `null` becomes `204`, files and redirects pass
+  through.
+
+See [Getting started](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/getting-started.md) and [Minimal APIs](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/minimal-apis.md).
+
+## Message, statusCode and metadata
+
+Three sources can set the envelope's `message`, `statusCode` and `metadata.additional`. The first one that sets a field
+wins:
+
+| Precedence | Source | Use it when |
+|---|---|---|
+| 1 | `Result<T>.WithMessage()` / `.WithStatusCode()` / `.WithMetadata()` | You return a `Result<T>` |
+| 2 | `IResponseContext` (scoped, per request) | Any layer — service, handler, filter — knows the outcome |
+| 3 | `IHasMessage` / `IHasStatusCode` / `IHasMetadata` on the returned object | The DTO itself carries the outcome |
+| 4 | Defaults (`message` and `statusCode` omitted) | — |
+
+```csharp
+// 1. Result<T>
+return Result<UserDto>.Success(user)
+    .WithMessage("User loaded")
+    .WithStatusCode("USER_LOADED")
+    .WithMetadata("source", "cache");
+
+// 2. IResponseContext — inject it, or HttpContext.GetResponseContext()
+responseContext.Message = "User created";
+responseContext.StatusCode = "USER_CREATED";
+responseContext.Metadata["tenant"] = "acme";
+
+// 3. IHas* on the root object — values are copied to the envelope and stay in data.
+//    Add [JsonIgnore] if they should appear only in the envelope.
+public sealed class OrderResult : IHasMessage, IHasStatusCode
+{
+    public int OrderId { get; init; }
+    [JsonIgnore] public string? Message { get; init; }
+    [JsonIgnore] public string? StatusCode { get; init; }
+}
+```
+
 ```json
 {
   "success": true,
-  "data": { "id": 1, "name": "John Doe", "email": "john@example.com" },
-  "metadata": {
-    "requestId": "550e8400-e29b-41d4-a716-446655440000",
-    "timestamp": "2025-01-15T10:30:45.123Z",
-    "executionTimeMs": 42
-  }
+  "data": { "orderId": 7 },
+  "message": "Order placed",
+  "metadata": { "...": "..." },
+  "statusCode": "ORDER_PLACED"
 }
 ```
 
-**Error Response:**
-```json
-{
-  "success": false,
-  "data": null,
-  "message": "The requested item could not be found",
-  "statusCode": "NOT_FOUND",
-  "errors": ["User (123) was not found."],
-  "metadata": {
-    "requestId": "550e8400-e29b-41d4-a716-446655440000",
-    "timestamp": "2025-01-15T10:32:15.456Z"
-  }
-}
-```
+Details: [The envelope](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/envelope.md).
 
-## 📚 Documentation
+## Result pattern or exceptions
 
-### Core Package
-- 📖 [**Getting Started Guide**](docs/getting-started.md) - Step-by-step setup and basic usage
-- 🔧 [**Core Features**](docs/core-features.md) - Response structure, interfaces, error handling
-- 📄 [**Pagination Support**](docs/pagination.md) - Universal pagination with any library
-- ⚙️ [**Configuration Guide**](docs/configuration.md) - All configuration options explained
-- 💡 [**Examples**](docs/examples.md) - Real-world usage examples
-- 🐛 [**Troubleshooting**](docs/troubleshooting.md) - Common issues and solutions
+Both produce the same envelopes and use the same status mapping. Pick per call site.
 
-### Enterprise Extensions
-- 🚀 [**Enterprise Features Overview**](docs/enterprise/README.md) - All enterprise packages
-- 📊 [**OpenAPI Integration**](docs/enterprise/openapi.md) - Swagger, NSwag, Scalar support
-- 📈 [**OpenTelemetry & Tracing**](docs/enterprise/telemetry.md) - Distributed tracing and metrics
-- ⚡ [**Caching & Performance**](docs/enterprise/caching.md) - Memory, Redis, SQL Server caching
-- 🔒 [**Data Transformation**](docs/enterprise/transformation.md) - Masking, field selection, GDPR
-- 🎨 [**Preset Configurations**](docs/enterprise/presets.md) - Quick setup for common scenarios
-
-## 🎯 Common Use Cases
-
-### Basic API with Error Handling
 ```csharp
-builder.Services.AddResponseWrapper();
-app.UseMiddleware<GlobalExceptionHandlingMiddleware>();
+using FS.AspNetCore.ResponseWrapper.Errors;
+
+[HttpGet("{id:int}")]
+public Result<UserDto> Get(int id) =>
+    users.Find(id) is { } user
+        ? user                                                       // implicit success
+        : Error.NotFound($"User {id} does not exist", "USER_NOT_FOUND"); // implicit failure
 ```
 
-### API with Pagination
-```csharp
-// Works automatically with ANY pagination library!
-[HttpGet]
-public async Task<PagedResult<Product>> GetProducts(int page = 1)
-    => await _service.GetPagedAsync(page, 20);
-```
+`Result<T>` works without any filter in Minimal APIs (it implements `IResult`) and documents `200 → T` for OpenAPI.
 
-### API with Custom Status Codes
-```csharp
-public class LoginResult : IHasStatusCode, IHasMessage
-{
-    public string Token { get; set; }
-    public string StatusCode { get; set; } = "LOGIN_SUCCESS";
-    public string Message { get; set; } = "Welcome back!";
-}
-```
+Measured with BenchmarkDotNet over `TestServer` (.NET 11): a `Result` failure costs about half of a thrown exception
+(MVC: 13.4 µs vs 28.6 µs per request). Use `Result<T>` for expected outcomes (not found, validation, conflicts) on hot
+paths; exceptions remain fine for exceptional cases. See [Result pattern](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/result-pattern.md).
 
-### Enterprise API with All Features
-```csharp
-// Install meta package
-dotnet add package FS.AspNetCore.ResponseWrapper.Extensions
+## Exception mapping
 
-// One-line setup
-builder.Services.AddResponseWrapperWithPreset(PresetType.Enterprise, "MyAPI");
-app.UseResponseWrapperExtensions();
-```
+One registry maps exceptions to HTTP status and code. It serves the exception handler and `Result` failures alike.
 
-## 🏢 Enterprise Features
+| Exception | Status | `statusCode` |
+|---|---|---|
+| `ValidationException` | 400 | `VALIDATION_ERROR` (+ `validationErrors`) |
+| `BadRequestException` | 400 | `BAD_REQUEST` (message shown) |
+| `BusinessException` | 400 | `BUSINESS_RULE_VIOLATION` |
+| `UnauthorizedException`, `UnauthorizedAccessException` | 401 | `UNAUTHORIZED` |
+| `ForbiddenAccessException` | 403 | `FORBIDDEN` |
+| `NotFoundException` | 404 | `NOT_FOUND` |
+| `TimeoutException` (ResponseWrapper) | 408 | `TIMEOUT` |
+| `ConflictException` | 409 | `CONFLICT` |
+| `TooManyRequestsException` | 429 | `TOO_MANY_REQUESTS` |
+| `ServiceUnavailableException` | 503 | `SERVICE_UNAVAILABLE` |
+| `CustomHttpStatusException` | its own | its own |
+| anything else | 500 | `INTERNAL_ERROR` or a specific code |
 
-Install the all-in-one enterprise package:
-
-```bash
-dotnet add package FS.AspNetCore.ResponseWrapper.Extensions
-```
-
-**Includes:**
-- 📊 **OpenAPI Integration** - Swashbuckle, NSwag, Scalar with enhanced schemas
-- 📈 **OpenTelemetry** - W3C trace context, distributed tracing, custom metrics
-- ⚡ **Caching** - Memory, Redis, SQL Server with ETag support
-- 🔒 **Transformation** - Data masking (PII protection), field selection, GDPR compliance
-- 🎨 **Presets** - 9 pre-configured setups (Minimal, Basic, Standard, Advanced, Enterprise, GDPR, Performance, Development, Production)
-
-**Quick Enterprise Setup:**
-```csharp
-// One line gets you everything
-builder.Services.AddResponseWrapperWithPreset(PresetType.Enterprise, "MyAPI");
-app.UseResponseWrapperExtensions();
-```
-
-See [Enterprise Features Documentation](docs/enterprise/README.md) for details.
-
-## 🎛️ Configuration Example
+Register your own (most-derived type wins, built-ins can be overridden):
 
 ```csharp
 builder.Services.AddResponseWrapper(options =>
 {
-    // Enable/disable features
-    options.EnableExecutionTimeTracking = true;
-    options.EnablePaginationMetadata = true;
-    options.EnableCorrelationId = true;
-
-    // Exclude specific endpoints
-    options.ExcludedPaths = new[] { "/health", "/metrics" };
-
-    // Customize error messages
-}, errorMessages =>
-{
-    errorMessages.ValidationErrorMessage = "Please check your input";
-    errorMessages.NotFoundErrorMessage = "Item not found";
+    options.MapException<PaymentDeclinedException>(402, "PAYMENT_DECLINED",
+        message: ex => $"Payment declined: {ex.Reason}");
+    options.MapException<KeyNotFoundException>(404);
 });
 ```
 
-## 🚨 Built-in Exception Types
+500 responses never contain exception text. See [Error handling](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/error-handling.md).
 
-12 exception types with automatic error code extraction:
+## Pagination
 
-- `ValidationException` - Input validation errors (400)
-- `NotFoundException` - Resource not found (404)
-- `BusinessException` - Business rule violations (400)
-- `ConflictException` - Resource conflicts (409)
-- `UnauthorizedException` - Authentication required (401)
-- `ForbiddenAccessException` - Authorization failed (403)
-- `BadRequestException` - Invalid requests (400)
-- `TimeoutException` - Operation timeout (408)
-- `TooManyRequestsException` - Rate limiting (429)
-- `ServiceUnavailableException` - Service down (503)
-- `CustomHttpStatusException` - Any custom status code
-- `ApplicationExceptionBase` - Base for custom exceptions
+Return a page and the wrapper moves its paging values to `metadata.pagination`. A page is recognised when the root
+object is
 
-All exceptions include automatic error codes for client-side handling.
+1. an `IPagedResult<T>` (for example the built-in `PagedResult<T>`),
+2. a type registered with `options.MapPagination<TSource, TItem>(...)` — for paging types you do not own, or
+3. a type with exactly `Items`, `Page`, `PageSize`, `TotalPages`, `TotalItems`, `HasNextPage`, `HasPreviousPage`
+   and no other public property (`EnableDuckTypedPagination`, on by default).
 
-## 📊 Response Structure
+See [Pagination](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/pagination.md).
 
-```json
-{
-  "success": true,           // Operation outcome
-  "data": { ... },           // Your business data
-  "message": "...",          // Optional message
-  "statusCode": "...",       // Application status code
-  "errors": [...],           // Error messages (if any)
-  "metadata": {              // Request metadata
-    "requestId": "...",      // Unique request ID
-    "timestamp": "...",      // Response timestamp
-    "executionTimeMs": 42,   // Execution time
-    "correlationId": "...",  // Distributed tracing
-    "path": "/api/users",    // Request path
-    "method": "GET",         // HTTP method
-    "pagination": { ... },   // Pagination info (if applicable)
-    "additional": { ... }    // Custom metadata
-  }
-}
-```
+## Privacy defaults
 
-## 🔧 Requirements
+`metadata` contains no personal data unless you ask for it:
 
-- .NET 10.0 or later
-- ASP.NET Core Web API project
+| Option | Adds | Default |
+|---|---|---|
+| `IncludeClientIp` | `metadata.additional.clientIp` | `false` |
+| `IncludeUserAgent` | `metadata.additional.userAgent` | `false` |
+| `IncludeUserName` | `metadata.additional.user` | `false` |
+| `IncludeRequestSize` | `metadata.additional.requestSizeBytes` | `false` |
+| `EchoedRequestHeaders` | the listed request headers | none |
 
-## 📄 License
+The incoming correlation id (`X-Correlation-ID`) is used only if it is at most 128 characters of
+`[A-Za-z0-9-_.:/+=]`; otherwise the W3C trace id is used. It is echoed as a response header.
 
-MIT License - see [LICENSE](LICENSE) file for details.
+## Telemetry
 
-## 🤝 Contributing
+No extra package. When OpenTelemetry (or any `ActivityListener`) records the ASP.NET Core server span, the wrapper adds:
 
-Contributions are welcome! Please read our [Contributing Guide](CONTRIBUTING.md) for details.
+| Where | Tag | Value |
+|---|---|---|
+| Server span | `responsewrapper.success` | `true` / `false` |
+| Server span (errors) | `error.type` | exception type, `ErrorType` name or status code |
+| Server span (errors) | `responsewrapper.error.code` | the envelope `statusCode` |
+| `http.server.request.duration` (errors) | `error.type` | bounded: registered exception type, `ErrorType` name, status code or `_OTHER` |
 
-## 📞 Support & Links
+Turn it off with `EnableTelemetryTags = false`. See [Telemetry](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/telemetry.md).
 
-- **Documentation**: [GitHub Repository](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper)
-- **NuGet Package**: [FS.AspNetCore.ResponseWrapper](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper)
-- **Issues**: [Report bugs or request features](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/issues)
-- **Enterprise Package**: [FS.AspNetCore.ResponseWrapper.Extensions](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper.Extensions)
+## Packages
 
-## 🌟 What's Next?
+| Package | What it adds |
+|---|---|
+| [`FS.AspNetCore.ResponseWrapper`](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper) | The envelope, error handling, `Result<T>`, pagination, telemetry tags. No dependencies. |
+| [`FS.AspNetCore.ResponseWrapper.FluentValidation`](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper.FluentValidation) | `options.MapFluentValidation()`, `ToValidationException()`, `ThrowIfInvalid()` |
+| [`FS.AspNetCore.ResponseWrapper.Transformation`](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper.Transformation) | `[Mask]` data masking and `?fields=` field selection |
+| [`FS.AspNetCore.ResponseWrapper.Caching`](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper.Caching) | Output caching of envelopes with fresh request metadata, ETag/304 |
+| [`FS.AspNetCore.ResponseWrapper.Extensions`](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper.Extensions) | Presets: core + Transformation + Caching in one call |
+| [`FS.AspNetCore.ResponseWrapper.OpenApi`](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper.OpenApi) | Documents the envelope in `Microsoft.AspNetCore.OpenApi` documents (`AddResponseWrapperOpenApi()`) |
+| [`FS.AspNetCore.ResponseWrapper.OpenApi.Scalar`](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper.OpenApi.Scalar) | Scalar 3 UI on top of the OpenApi package (`MapResponseWrapperScalar()`) |
+| [`FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle`](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle) | Documents the envelope in Swashbuckle 11 (`AddResponseWrapperSwashbuckle()`) |
+| [`FS.AspNetCore.ResponseWrapper.OpenApi.NSwag`](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper.OpenApi.NSwag) | Documents the envelope in NSwag 14 (`AddResponseWrapperNSwag()`) |
 
-1. ✅ Install the package
-2. 📖 Read the [Getting Started Guide](docs/getting-started.md)
-3. 💡 Check out [Examples](docs/examples.md)
-4. 🚀 Explore [Enterprise Features](docs/enterprise/README.md)
 
----
+### Performance
 
-**Made with ❤️ by [Furkan Sarıkaya](https://github.com/furkansarikaya)**
+Wrapper overhead per request (wrapped minus raw), BenchmarkDotNet over `TestServer`, .NET 11:
 
-*Transform your ASP.NET Core APIs with enterprise-grade response wrapping. Install today and elevate your API development!*
+| Response | 10.x | 11.0 |
+|---|---|---|
+| Single object | 6.3 µs / 3.2 KB | 2.8 µs / 1.4 KB |
+| 100-item list | 11.9 µs / 5.1 KB | 1.3 µs / 1.1 KB |
+| Nested object graph | 10.1 µs / 6.0 KB | 1.6 µs / 1.1 KB |
+
+Minimal API wrapping adds about 2.6 µs. Per-type work is cached; nothing is reflected per request.
+
+## Documentation
+
+| Topic | |
+|---|---|
+| [Getting started](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/getting-started.md) | Install, MVC and Minimal API setup, pipeline order |
+| [The envelope](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/envelope.md) | Fields, metadata, precedence, `IResponseContext`, `IHas*`, enrichers |
+| [Configuration](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/configuration.md) | Every option with its default |
+| [Error handling](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/error-handling.md) | Exception registry, error envelopes, ProblemDetails mode, FluentValidation |
+| [Result pattern](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/result-pattern.md) | `Result<T>`, `Error`, `ErrorType` |
+| [Minimal APIs](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/minimal-apis.md) | `WithResponseWrapper`, typed results |
+| [Pagination](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/pagination.md) | `IPagedResult<T>`, `MapPagination`, duck typing |
+| [Transformation](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/transformation.md) | `[Mask]`, `?fields=` |
+| [Caching](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/caching.md) | Output caching of envelopes |
+| [Extensions](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/extensions.md) | Presets |
+| [Telemetry](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/telemetry.md) | Span and metric tags |
+| [OpenAPI](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/openapi.md) | OpenAPI, Scalar, Swashbuckle, NSwag |
+| [Examples](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/examples.md) | End-to-end samples |
+| [Troubleshooting](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/troubleshooting.md) | Common problems |
+| [Upgrading to 11.0](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/migration/upgrading-to-11.md) | From 10.x |
+| [Changelog](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/CHANGELOG.md) | |
+
+## License
+
+MIT — see [LICENSE](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/LICENSE). Contributions: [CONTRIBUTING.md](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/CONTRIBUTING.md). Security reports: [SECURITY.md](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/SECURITY.md).

@@ -1,0 +1,210 @@
+# Caching
+
+`FS.AspNetCore.ResponseWrapper.Caching` caches wrapped responses with
+[ASP.NET Core Output Caching](https://learn.microsoft.com/aspnet/core/performance/caching/output). A cache hit returns
+the stored `data` byte for byte, but with fresh request metadata — its own `requestId`, `timestamp`, `correlationId` and
+`executionTimeMs` — plus a `metadata.cache` block.
+
+```bash
+dotnet add package FS.AspNetCore.ResponseWrapper.Caching
+```
+
+## Setup
+
+```csharp
+using FS.AspNetCore.ResponseWrapper;
+using FS.AspNetCore.ResponseWrapper.Caching;
+
+builder.Services.AddControllers();
+builder.Services.AddResponseWrapper();
+builder.Services.AddResponseWrapperCaching(o =>
+{
+    o.DefaultPolicy.Expiration = TimeSpan.FromMinutes(5);
+    o.AddPolicy("products", p =>
+    {
+        p.Expiration = TimeSpan.FromSeconds(30);
+        p.Tags.Add("products");
+    });
+});
+
+var app = builder.Build();
+
+app.UseExceptionHandler();
+app.UseRouting();
+app.UseCors();
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseResponseWrapperCaching();   // instead of app.UseOutputCache()
+
+app.MapControllers();
+app.Run();
+```
+
+- `AddResponseWrapperCaching` calls `AddOutputCache()` and registers the named policies: `ResponseWrapperCaching.PolicyName`
+  (`"ResponseWrapper"`) from `DefaultPolicy`, plus every `AddPolicy` name. It is idempotent.
+- `UseResponseWrapperCaching()` adds the metadata-refresh middleware **and** `UseOutputCache()`, so they cannot be
+  misordered. Do not call `UseOutputCache()` yourself. It throws if `AddResponseWrapperCaching()` was not called.
+- Order: `UseExceptionHandler → UseRouting → UseCors → UseAuthentication → UseAuthorization → UseResponseWrapperCaching →
+  endpoints`. Put response compression (`UseResponseCompression`) before it, outside the cache.
+
+## Opting endpoints in
+
+Nothing is cached until an endpoint uses a policy:
+
+```csharp
+// MVC
+[HttpGet]
+[OutputCache(PolicyName = ResponseWrapperCaching.PolicyName)]
+public Product[] List() => catalog.All();
+
+[HttpGet("featured")]
+[OutputCache(PolicyName = "products")]
+public Product[] Featured() => catalog.Featured();
+
+// Minimal APIs
+app.MapGet("/products", () => catalog.All())
+    .WithResponseWrapper()
+    .CacheOutput(ResponseWrapperCaching.PolicyName);
+```
+
+## What a hit looks like
+
+First request (stored):
+
+```
+HTTP/1.1 200 OK
+ETag: W/"d791bc95eb32e803ba8b60deca31044b"
+X-Correlation-ID: abc-123
+```
+
+```json
+{
+  "success": true,
+  "data": [{ "id": 1, "name": "Keyboard" }],
+  "metadata": {
+    "requestId": "0HNQJMBO1BC15:00000001",
+    "timestamp": "2026-12-06T16:06:52.121352Z",
+    "executionTimeMs": 0,
+    "version": "1.0",
+    "correlationId": "abc-123",
+    "path": "/api/products",
+    "method": "GET"
+  }
+}
+```
+
+Second request (served from the cache):
+
+```
+HTTP/1.1 200 OK
+ETag: W/"d791bc95eb32e803ba8b60deca31044b"
+X-Correlation-ID: abc-456
+```
+
+```json
+{
+  "success": true,
+  "data": [{ "id": 1, "name": "Keyboard" }],
+  "metadata": {
+    "requestId": "0HNQJMBO1BC16:00000001",
+    "timestamp": "2026-12-06T16:06:52.191925Z",
+    "executionTimeMs": 5,
+    "version": "1.0",
+    "correlationId": "abc-456",
+    "path": "/api/products",
+    "method": "GET",
+    "cache": { "hit": true, "storedAt": "2026-12-06T16:06:52.030705Z", "age": 0 }
+  }
+}
+```
+
+- `cache.storedAt` comes from the application's `TimeProvider`; `cache.age` is in whole seconds.
+- Misses carry no `cache` block. `IncludeCacheMetadata = false` removes it from hits too (metadata is still refreshed).
+- Responses that are not JSON envelopes are replayed unchanged.
+
+## What is never cached
+
+The policy decides on its own, whatever other Output Caching policies are in front of it:
+
+| Not served from or stored in the cache | Why |
+|---|---|
+| methods other than `GET` and `HEAD` | not safe to replay |
+| requests with an `Authorization` header or an authenticated user | could leak one user's data to another (see `VaryByUser`) |
+| responses other than `200` | errors and redirects are per request |
+| responses with `Set-Cookie` | per-client state |
+| `Cache-Control: no-store` or `private` on the response, `no-store` on the request | explicit opt-out |
+| envelopes with `success: false` | errors are never cached, even with status 200 |
+
+Every query parameter varies the cache key (`?page=1` and `?page=2` are separate entries).
+
+## Per-user caching
+
+```csharp
+builder.Services.AddResponseWrapperCaching(o =>
+    o.AddPolicy("per-user", p => p.VaryByUser = true));
+```
+
+With `VaryByUser`, authenticated requests are cached per user. The user key is the `NameIdentifier` claim, else `sub`,
+else the identity name; users without any of them are not cached. The key is hashed with SHA-256 before it reaches the
+cache store, so user ids do not appear in Redis keys or logs. `UseAuthentication()` must run before
+`UseResponseWrapperCaching()`.
+
+## ETag and 304
+
+With `EnableETag` (default `true`) a stored response gets a weak `ETag` unique to the stored entry (an `ETag` set by the
+application is kept). A request with a matching `If-None-Match` gets `304 Not Modified` without a body, with a fresh
+`X-Correlation-ID`.
+
+## Eviction
+
+Policies add their `Tags` to stored entries. Evict them with Output Caching's store:
+
+```csharp
+app.MapPost("/products", async (Product product, IOutputCacheStore cache, CancellationToken ct) =>
+{
+    catalog.Add(product);
+    await cache.EvictByTagAsync("products", ct);
+    return TypedResults.Created($"/products/{product.Id}", product);
+}).WithResponseWrapper();
+```
+
+## Distributed cache
+
+Storage is whatever `IOutputCacheStore` the application registers — in-memory by default. For Redis, add
+`Microsoft.AspNetCore.OutputCaching.StackExchangeRedis`:
+
+```csharp
+builder.Services.AddStackExchangeRedisOutputCache(o =>
+    o.Configuration = builder.Configuration.GetConnectionString("Redis"));
+builder.Services.AddResponseWrapperCaching();
+```
+
+The Caching package itself does not depend on Redis.
+
+## Options
+
+`ResponseWrapperCachingOptions`:
+
+| Member | Default | Description |
+|---|---|---|
+| `IncludeCacheMetadata` | `true` | Adds `metadata.cache = { hit, storedAt, age }` to hits. |
+| `DefaultPolicy` | — | Settings of the `ResponseWrapperCaching.PolicyName` policy. |
+| `AddPolicy(name, configure)` | — | Registers another named policy. Adding a name twice configures the same policy. |
+
+`ResponseWrapperCachePolicyOptions` (one per policy):
+
+| Option | Default | Description |
+|---|---|---|
+| `Expiration` | `null` → `OutputCacheOptions.DefaultExpirationTimeSpan` (60 s) | How long an entry is served. Must be positive. |
+| `VaryByUser` | `false` | Cache authenticated requests per user. |
+| `EnableETag` | `true` | Weak `ETag` on stored responses. |
+| `Tags` | empty | Tags for `EvictByTagAsync`. |
+
+Other vary-by rules, locking and store size limits come from Output Caching itself (`AddOutputCache(o => ...)`,
+`OutputCachePolicyBuilder`).
+
+## Using `UseOutputCache()` by mistake
+
+If a ResponseWrapper policy runs under a bare `app.UseOutputCache()`, a hit would replay the stored request metadata.
+The policy detects this, logs an error once and disables caching for those requests. Replace `UseOutputCache()` with
+`UseResponseWrapperCaching()`.

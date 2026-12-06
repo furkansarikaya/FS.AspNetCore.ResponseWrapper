@@ -5,7 +5,6 @@
 | Version | Target framework | Security fixes |
 |---|---|---|
 | 11.x | `net11.0` | Yes |
-| 10.x and earlier | `net10.0` / older | No: upgrade to 11.x |
 
 Only the latest 11.x release receives fixes, for every package in the family (`FS.AspNetCore.ResponseWrapper` and its
 add-on packages). Runtime and framework vulnerabilities are fixed by updating .NET itself.
