@@ -208,6 +208,19 @@ public sealed class CacheSafetyTests
     }
 
     [Fact]
+    public async Task Get_IncludeRequestSize_HitIsNotServedToOtherRequestSize()
+    {
+        await using var app = await CachingTestApp.StartAsync(
+            configureServices: s => s.Configure<ResponseWrapperOptions>(o => o.IncludeRequestSize = true));
+        await app.GetAsync("/api/cached/products", r => r.Content = new StringContent("abc"));
+
+        var other = await app.GetAsync("/api/cached/products", r => r.Content = new StringContent("abcdefgh"));
+
+        app.Calls.Count.ShouldBe(2);
+        other.Metadata.GetProperty("additional").GetProperty("requestSizeBytes").GetInt64().ShouldBe(8);
+    }
+
+    [Fact]
     public async Task Get_EchoedRequestHeader_HitIsNotServedToOtherHeaderValue()
     {
         await using var app = await CachingTestApp.StartAsync(
@@ -261,6 +274,34 @@ public sealed class CacheSafetyTests
             return next(context);
         });
         app.UseResponseWrapperCaching();
+    }
+
+    [Fact]
+    public async Task Get_MetadataProviderValue_IsReplayedOnHit()
+    {
+        await using var app = await CachingTestApp.StartAsync(configureServices: s =>
+            s.Configure<ResponseWrapperOptions>(o => o.MetadataProviders.Add(new TenantMetadataProvider())));
+        await app.GetAsync("/minimal/tenant", r => r.Headers.Add(TenantMetadataProvider.Header, "alpha"));
+
+        var other = await app.GetAsync("/minimal/tenant", r => r.Headers.Add(TenantMetadataProvider.Header, "beta"));
+
+        app.Calls.Count.ShouldBe(1);
+        other.Metadata.GetProperty("additional").GetProperty("tenant_id").GetString().ShouldBe("alpha");
+    }
+
+    [Fact]
+    public async Task Get_MetadataProviderValueWithPolicyVaryingOnItsInput_IsFreshPerValue()
+    {
+        await using var app = await CachingTestApp.StartAsync(configureServices: s =>
+            s.Configure<ResponseWrapperOptions>(o => o.MetadataProviders.Add(new TenantMetadataProvider())));
+        await app.GetAsync("/minimal/tenant-varied", r => r.Headers.Add(TenantMetadataProvider.Header, "alpha"));
+
+        var other = await app.GetAsync("/minimal/tenant-varied", r => r.Headers.Add(TenantMetadataProvider.Header, "beta"));
+        var again = await app.GetAsync("/minimal/tenant-varied", r => r.Headers.Add(TenantMetadataProvider.Header, "beta"));
+
+        app.Calls.Count.ShouldBe(2);
+        other.Metadata.GetProperty("additional").GetProperty("tenant_id").GetString().ShouldBe("beta");
+        again.Metadata.GetProperty("cache").GetProperty("hit").GetBoolean().ShouldBeTrue();
     }
 
     [Fact]

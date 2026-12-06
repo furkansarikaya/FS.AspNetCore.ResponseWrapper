@@ -153,7 +153,20 @@ X-Correlation-ID: abc-456
 - `metadata.additional` is replayed as stored. The client details the core can put there — `userAgent`, `clientIp`,
   `requestSizeBytes` and `EchoedRequestHeaders` — therefore vary the cache key when they are enabled (the client IP is
   hashed before it reaches the store), so a client never receives another client's values. Values from
-  `IMetadataProvider`s, `IHasMetadata` and `metadata.query` are not refreshed on a hit.
+  `IMetadataProvider`s, `IHasMetadata` and `metadata.query` are not refreshed on a hit: a hit replays the values of
+  the request that stored the entry. When such a value depends on the request (a tenant header, the user, a query
+  value), either vary the policy on that input so each value gets its own entry, or do not cache the endpoint:
+
+  ```csharp
+  // TenantMetadataProvider reads X-Tenant: one cache entry per tenant.
+  app.MapGet("/products", GetProducts)
+      .WithResponseWrapper()
+      .CacheOutput(p => p.AddPolicy<ResponseWrapperCachePolicy>().SetVaryByHeader("X-Tenant"));
+  ```
+
+  `SetVaryByQuery(...)`, `SetVaryByRouteValue(...)`, `VaryByValue(...)` and `VaryByUser` work the same way. Values
+  that must be fresh on every response (a server time, a counter) belong in an `IResponseEnricher` only on endpoints
+  that are not cached.
 - Responses that are not JSON envelopes are replayed unchanged. An envelope is a JSON object with a root boolean
   `success` and a root `metadata` object; an unwrapped endpoint's own `metadata` property is never touched.
 

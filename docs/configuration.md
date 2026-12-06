@@ -13,9 +13,10 @@ builder.Services.Configure<ResponseWrapperOptions>(o => o.DefaultApiVersion = "2
 builder.Services.Configure<ErrorMessageConfiguration>(e => e.NotFoundErrorMessage = "Not found");
 ```
 
-`AddResponseWrapper` validates `ResponseWrapperOptions` at startup (`ValidateOnStart`): an `ExcludedPaths` entry that does
-not start with `/`, an empty `CorrelationIdHeaderName` while correlation ids are on, or a `null` in `ExcludedTypes` stops
-the application with an `OptionsValidationException`.
+`AddResponseWrapper` validates `ResponseWrapperOptions` at startup (`ValidateOnStart`): an `ExcludedPaths` entry that is
+blank or does not start with `/`, a blank `EchoedRequestHeaders` entry, a `null` `ExcludedPaths`, `EchoedRequestHeaders`
+or `ExcludedTypes` array, an empty `CorrelationIdHeaderName` while correlation ids are on, or a `null` in
+`ExcludedTypes` stops the application with an `OptionsValidationException`.
 
 ## ResponseWrapperOptions
 

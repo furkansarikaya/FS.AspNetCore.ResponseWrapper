@@ -197,6 +197,15 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
 - `WrapOnlyApiControllers = false` also wrapped Razor pages: a page handler's `NotFound()` or `ObjectResult` became a
   JSON envelope and a page exception an error envelope. Razor pages are never wrapped; their exceptions get RFC 9457
   ProblemDetails, and `ResponseWrapperEndpoints.IsWrapped` returns `false` for them.
+- An `[ApiController]` action returning Minimal API results (`TypedResults.Ok(...)`, `Results<Ok<T>, NotFound>`,
+  `Task<IResult>`) was never wrapped: `TypedResults.NotFound()` gave an empty 404 and `TypedResults.Ok(value)` the bare
+  value. They now follow the Minimal API rules (success envelope with status and `Location`, error response for
+  status ≥ 400, text/files/redirects unchanged). `AddResponseWrapper` decorates MVC's public `IActionResultTypeMapper`
+  to see these results.
+- Startup validation: a `null` `EchoedRequestHeaders` entry failed every wrapped request (`ArgumentNullException`) and
+  an empty or whitespace one was silently ignored; a `null` `ExcludedPaths`, `EchoedRequestHeaders` or `ExcludedTypes`
+  array threw `NullReferenceException` from the validator; a blank `ExcludedPaths` entry got the misleading
+  "must start with '/'" message. `ValidateOnStart` now rejects all of them with a message naming the option.
 
 - OpenAPI: the Swashbuckle schema filter crashed because its options were not registered; registration overloads were
   ambiguous (CS0121) in Swashbuckle, NSwag and Scalar; NSwag wrapped non-API endpoints and added fake 400/401 responses;

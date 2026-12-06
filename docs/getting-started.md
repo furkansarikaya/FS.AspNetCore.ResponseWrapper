@@ -175,6 +175,11 @@ In MVC only object results (`ObjectResult`, `Ok(...)`, a returned object) are wr
 results — files, streams, redirects, `ContentResult`, custom `ActionResult` types such as `CustomExportResult` — are
 written unchanged. In Minimal APIs, file, stream and redirect results pass through.
 
+A controller action may also return Minimal API results (`TypedResults.Ok(...)`, `Results<Ok<T>, NotFound>`, `IResult`).
+They follow the Minimal API rules: a result with a value becomes a success envelope with the result's status and
+`Location` (`TypedResults.Created`), a status ≥ 400 (`TypedResults.NotFound()`, `TypedResults.Problem(...)`) becomes an
+error response, and text, files, redirects and results without a value are written unchanged.
+
 ### File downloads
 
 `CustomExportResult` (namespace `FS.AspNetCore.ResponseWrapper.Filters`) writes a byte array as an attachment:

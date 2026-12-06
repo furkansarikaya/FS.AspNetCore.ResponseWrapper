@@ -219,6 +219,15 @@ public static class MinimalEndpoints
         app.MapGet("/minimal/typed", (CallCounter calls) => new Item(calls.Increment(), "typed"))
             .CacheOutput(policy => policy.AddPolicy<ResponseWrapperCachePolicy>());
 
+        // The documented way to keep a per-request metadata value fresh: vary the policy on what it depends on.
+        app.MapGet("/minimal/tenant-varied", (CallCounter calls) => new Item(calls.Increment(), "tenant"))
+            .WithResponseWrapper()
+            .CacheOutput(policy => policy.AddPolicy<ResponseWrapperCachePolicy>().SetVaryByHeader(TenantMetadataProvider.Header));
+
+        app.MapGet("/minimal/tenant", (CallCounter calls) => new Item(calls.Increment(), "tenant"))
+            .WithResponseWrapper()
+            .CacheOutput(ResponseWrapperCaching.PolicyName);
+
         app.MapGet("/minimal/tagged", (CallCounter calls) => new Item(calls.Increment(), "tagged"))
             .CacheOutput(TestPolicies.Tagged);
 

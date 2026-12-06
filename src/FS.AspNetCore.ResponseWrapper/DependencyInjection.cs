@@ -4,6 +4,7 @@ using FS.AspNetCore.ResponseWrapper.Internal;
 using FS.AspNetCore.ResponseWrapper.Middlewares;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -83,8 +84,31 @@ public static class DependencyInjection
         // Runs before [ApiController]'s client-error filter (order -2000), so body-less results such as NotFound()
         // get the configured message instead of a generic ProblemDetails title.
         services.Configure<MvcOptions>(mvc => mvc.Filters.AddService<ApiResponseWrapperFilter>(ApiResponseWrapperFilter.FilterOrder));
+        DecorateActionResultTypeMapper(services);
 
         return services;
+    }
+
+    /// <summary>
+    /// Lets the MVC filter see an <c>IResult</c> returned by an action (<c>TypedResults</c>): decorates the registered
+    /// <see cref="IActionResultTypeMapper"/>, or registers the decorator alone when MVC is added later (MVC only
+    /// registers its mapper when none exists).
+    /// </summary>
+    private static void DecorateActionResultTypeMapper(IServiceCollection services)
+    {
+        var existing = services.LastOrDefault(d => d.ServiceType == typeof(IActionResultTypeMapper) && !d.IsKeyedService);
+        if (existing is not null)
+        {
+            services.Remove(existing);
+        }
+
+        services.AddSingleton<IActionResultTypeMapper>(sp => new HttpResultTypeMapper(existing switch
+        {
+            null => null,
+            { ImplementationInstance: IActionResultTypeMapper instance } => instance,
+            { ImplementationFactory: { } factory } => (IActionResultTypeMapper)factory(sp),
+            _ => (IActionResultTypeMapper)ActivatorUtilities.CreateInstance(sp, existing.ImplementationType!),
+        }));
     }
 
     /// <summary>Marks that ResponseWrapper's core services are registered.</summary>

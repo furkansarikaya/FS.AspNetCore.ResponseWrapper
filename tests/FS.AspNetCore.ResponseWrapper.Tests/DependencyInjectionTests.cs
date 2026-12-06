@@ -98,6 +98,73 @@ public sealed class DependencyInjectionTests
         Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IOptions<ResponseWrapperOptions>>().Value);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void AddResponseWrapper_BlankExcludedPathEntry_FailsValidationWithClearMessage(string? path)
+    {
+        var failure = ValidationFailure(o => o.ExcludedPaths = [path!]);
+
+        failure.ShouldContain("ExcludedPaths must not contain null, empty or whitespace entries.");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void AddResponseWrapper_BlankEchoedRequestHeaderEntry_FailsValidationWithClearMessage(string? header)
+    {
+        var failure = ValidationFailure(o => o.EchoedRequestHeaders = ["X-Tenant", header!]);
+
+        failure.ShouldContain("EchoedRequestHeaders must not contain null, empty or whitespace entries.");
+    }
+
+    [Fact]
+    public void AddResponseWrapper_NullExcludedPathsArray_FailsValidationWithClearMessage()
+    {
+        var failure = ValidationFailure(o => o.ExcludedPaths = null!);
+
+        failure.ShouldContain("ExcludedPaths must not be null.");
+    }
+
+    [Fact]
+    public void AddResponseWrapper_NullEchoedRequestHeadersArray_FailsValidationWithClearMessage()
+    {
+        var failure = ValidationFailure(o => o.EchoedRequestHeaders = null!);
+
+        failure.ShouldContain("EchoedRequestHeaders must not be null.");
+    }
+
+    [Fact]
+    public void AddResponseWrapper_NullExcludedTypesArray_FailsValidationWithClearMessage()
+    {
+        var failure = ValidationFailure(o => o.ExcludedTypes = null!);
+
+        failure.ShouldContain("ExcludedTypes must not be null.");
+    }
+
+    [Fact]
+    public async Task AddResponseWrapper_BlankEchoedRequestHeaderEntry_FailsHostStart()
+    {
+        var builder = Microsoft.Extensions.Hosting.Host.CreateEmptyApplicationBuilder(settings: null);
+        builder.Services.AddLogging();
+        builder.Services.AddResponseWrapper(o => o.EchoedRequestHeaders = [" "]);
+        using var host = builder.Build();
+
+        await Should.ThrowAsync<OptionsValidationException>(() => host.StartAsync(TestContext.Current.CancellationToken));
+    }
+
+    private static string ValidationFailure(Action<ResponseWrapperOptions> configure)
+    {
+        var services = new ServiceCollection().AddLogging();
+        services.AddResponseWrapper(configure);
+        using var provider = services.BuildServiceProvider();
+
+        var exception = Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IOptions<ResponseWrapperOptions>>().Value);
+        return exception.Message;
+    }
+
     [Fact]
     public void AddResponseWrapper_NullServices_Throws()
     {

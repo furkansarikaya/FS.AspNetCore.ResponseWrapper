@@ -49,6 +49,11 @@ internal sealed class ApiResponseWrapperFilter(
 
     public async Task OnResultExecutionAsync(ResultExecutingContext context, ResultExecutionDelegate next)
     {
+        if (context.Result is HttpResultActionResult httpResult)
+        {
+            context.Result = FromHttpResult(context, httpResult);
+        }
+
         if (context.Result is ISpecialResult)
         {
             // The result owns its response: no envelope, no error wrapping.
@@ -77,6 +82,64 @@ internal sealed class ApiResponseWrapperFilter(
         }
 
         await next();
+    }
+
+    /// <summary>
+    /// An <see cref="IResult"/> returned by the action (<c>TypedResults</c>, <c>Results&lt;...&gt;</c>) follows the
+    /// Minimal API rules: a status ≥ 400 becomes an error result, a value becomes an <see cref="ObjectResult"/> with the
+    /// result's status, declared value type and <c>Location</c>; anything else (files, text, redirects, no value, a
+    /// response that is not wrapped) is executed unchanged.
+    /// </summary>
+    private IActionResult FromHttpResult(ResultExecutingContext context, HttpResultActionResult httpResult)
+    {
+        var result = HttpResultReader.Unwrap(httpResult.Result);
+        if (result is ISpecialResult || !AppliesTo(context))
+        {
+            return httpResult;
+        }
+
+        var status = (result as IStatusCodeHttpResult)?.StatusCode;
+        var value = (result as IValueHttpResult)?.Value;
+        if (status >= StatusCodes.Status400BadRequest)
+        {
+            if (!_options.WrapErrorResponses || (value is not null && composer.IsEnvelope(value)))
+            {
+                return httpResult;
+            }
+
+            // Same rule as for MVC results: ProblemDetails has no place for an arbitrary body, so the application's
+            // own response is kept (and executed as the IResult, exactly as it was written).
+            if (_options.ErrorFormat == ErrorResponseFormat.ProblemDetails)
+            {
+                registry.DescribeResult(status.Value, value, out var data);
+                if (data is not null)
+                {
+                    return httpResult;
+                }
+            }
+
+            return new ObjectResult(value) { StatusCode = status };
+        }
+
+        if (!_options.WrapSuccessResponses
+            || value is null
+            || composer.IsEnvelope(value)
+            || RequestFilter.IsExcludedType(result.GetType(), _options)
+            || RequestFilter.IsExcludedType(value.GetType(), _options))
+        {
+            return httpResult;
+        }
+
+        if (HttpResultReader.ReadLocation(result, context.HttpContext) is { } location)
+        {
+            context.HttpContext.Response.Headers.Location = location;
+        }
+
+        return new ObjectResult(value)
+        {
+            StatusCode = status ?? StatusCodes.Status200OK,
+            DeclaredType = HttpResultReader.DeclaredValueType(result),
+        };
     }
 
     /// <summary>A <c>Result</c> is always unwrapped: it is never serialized as itself.</summary>

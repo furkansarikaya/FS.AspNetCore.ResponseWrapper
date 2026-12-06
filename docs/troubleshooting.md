@@ -9,7 +9,7 @@
 | Minimal API endpoint or group has `.WithResponseWrapper()` | Minimal APIs are opt-in. |
 | The path is not under an `ExcludedPaths` entry | Entries match whole segments: `/api` excludes everything below `/api`. A trailing `/` is ignored (`/api/` is `/api`). |
 | The action has no `[SkipApiResponseWrapper]` and the endpoint no `.SkipResponseWrapper()` | Remove it. |
-| The result is an object result | `FileResult`, `ContentResult`, redirects and custom `ActionResult` types are not wrapped. Return the object or `Ok(object)`. |
+| The result is an object result | `FileResult`, `ContentResult`, redirects and custom `ActionResult` types are not wrapped. Return the object or `Ok(object)`. Minimal API results returned by an action (`TypedResults.Ok(value)`) are wrapped when they carry a value; `TypedResults.Text`, files and redirects are not. |
 | The result does not implement `ISpecialResult` | Results implementing it are never wrapped. |
 | The result or data type is not in `ExcludedTypes` | Derived types match too. |
 | `WrapSuccessResponses` is `true` | |
@@ -76,6 +76,9 @@ type; implement `IPagedResult<T>` or use `MapPagination`.
 | Message | Fix |
 |---|---|
 | `ExcludedPaths entry '...' must start with '/'` | Write `/health`, not `health`. |
+| `ExcludedPaths must not contain null, empty or whitespace entries` / `ExcludedPaths must not be null` | Remove the blank entry; use `[]` for none. |
+| `EchoedRequestHeaders must not contain null, empty or whitespace entries` / `EchoedRequestHeaders must not be null` | Remove the blank header name; use `[]` for none. |
+| `ExcludedTypes must not be null` | Use `[]` for none. |
 | `CorrelationIdHeaderName is required when EnableCorrelationId is true` | Set a header name or disable correlation ids. |
 | `ExcludedTypes must not contain null` | Remove the `null` entry. |
 | `MaxSelectedFields must be positive` / `MaxFieldDepth must be positive` / `FieldSelectionParameterName is required` | Fix the `TransformationOptions` value. |

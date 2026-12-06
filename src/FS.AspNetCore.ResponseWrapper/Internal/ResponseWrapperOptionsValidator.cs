@@ -12,12 +12,33 @@ internal sealed class ResponseWrapperOptionsValidator : IValidateOptions<Respons
     {
         var failures = new List<string>();
 
-        foreach (var path in options.ExcludedPaths)
+        if (options.ExcludedPaths is null)
         {
-            if (string.IsNullOrEmpty(path) || path[0] != '/')
+            failures.Add("ExcludedPaths must not be null.");
+        }
+        else if (options.ExcludedPaths.Any(string.IsNullOrWhiteSpace))
+        {
+            failures.Add("ExcludedPaths must not contain null, empty or whitespace entries.");
+        }
+        else
+        {
+            foreach (var path in options.ExcludedPaths)
             {
-                failures.Add($"ExcludedPaths entry '{path}' must start with '/'.");
+                if (path[0] != '/')
+                {
+                    failures.Add($"ExcludedPaths entry '{path}' must start with '/'.");
+                }
             }
+        }
+
+        // Each entry is read from every request's headers; a blank name would fail every request instead of startup.
+        if (options.EchoedRequestHeaders is null)
+        {
+            failures.Add("EchoedRequestHeaders must not be null.");
+        }
+        else if (options.EchoedRequestHeaders.Any(string.IsNullOrWhiteSpace))
+        {
+            failures.Add("EchoedRequestHeaders must not contain null, empty or whitespace entries.");
         }
 
         if (options.EnableCorrelationId && string.IsNullOrWhiteSpace(options.CorrelationIdHeaderName))
@@ -25,7 +46,11 @@ internal sealed class ResponseWrapperOptionsValidator : IValidateOptions<Respons
             failures.Add("CorrelationIdHeaderName is required when EnableCorrelationId is true.");
         }
 
-        if (options.ExcludedTypes.Any(t => t is null))
+        if (options.ExcludedTypes is null)
+        {
+            failures.Add("ExcludedTypes must not be null.");
+        }
+        else if (options.ExcludedTypes.Any(t => t is null))
         {
             failures.Add("ExcludedTypes must not contain null.");
         }
