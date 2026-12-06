@@ -148,6 +148,8 @@ wrapped.
 Minimal API endpoints are wrapped only when you opt in with `.WithResponseWrapper()` on the endpoint or on a group:
 
 ```csharp
+using Microsoft.AspNetCore.Http.HttpResults;   // Results<...>, Ok<T>, NotFound
+
 var orders = app.MapGroup("/orders").WithResponseWrapper();
 
 orders.MapGet("/{id:int}", Results<Ok<Order>, NotFound> (int id) =>

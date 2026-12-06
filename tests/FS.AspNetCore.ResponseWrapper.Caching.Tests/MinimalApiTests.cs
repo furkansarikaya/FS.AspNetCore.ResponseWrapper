@@ -1,4 +1,6 @@
 using FS.AspNetCore.ResponseWrapper.Caching.Tests.Infrastructure;
+using FS.AspNetCore.ResponseWrapper.Models;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FS.AspNetCore.ResponseWrapper.Caching.Tests;
 
@@ -27,6 +29,34 @@ public sealed class MinimalApiTests
 
         app.Calls.Count.ShouldBe(1);
         hit.Body.ShouldBe("""{"calls":1,"metadata":{"requestId":"user-request","timestamp":"user-time","executionTimeMs":42}}""");
+        hit.Body.ShouldBe(miss.Body);
+    }
+
+    [Fact]
+    public async Task MapGet_UnwrappedEndpointShapedLikeEnvelope_HitIsReplayedUnchanged()
+    {
+        await using var app = await CachingTestApp.StartAsync();
+        var miss = await app.GetAsync("/minimal/own-envelope-shape");
+
+        var hit = await app.GetAsync("/minimal/own-envelope-shape");
+
+        app.Calls.Count.ShouldBe(1);
+        hit.Body.ShouldBe("""{"success":true,"calls":1,"metadata":{"requestId":"user-request","timestamp":"user-time"}}""");
+        hit.Body.ShouldBe(miss.Body);
+        hit.Header("X-Correlation-ID").ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task MapGet_WrappedEndpointOnExcludedPath_HitIsReplayedUnchanged()
+    {
+        await using var app = await CachingTestApp.StartAsync(
+            configureServices: services => services.Configure<ResponseWrapperOptions>(o => o.ExcludedPaths = ["/minimal/envelope"]));
+        var miss = await app.GetAsync("/minimal/envelope");
+        app.Time.Advance(TimeSpan.FromSeconds(3));
+
+        var hit = await app.GetAsync("/minimal/envelope");
+
+        app.Calls.Count.ShouldBe(1);
         hit.Body.ShouldBe(miss.Body);
     }
 

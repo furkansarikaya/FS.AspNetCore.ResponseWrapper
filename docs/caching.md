@@ -167,8 +167,11 @@ X-Correlation-ID: abc-456
   `SetVaryByQuery(...)`, `SetVaryByRouteValue(...)`, `VaryByValue(...)` and `VaryByUser` work the same way. Values
   that must be fresh on every response (a server time, a counter) belong in an `IResponseEnricher` only on endpoints
   that are not cached.
-- Responses that are not JSON envelopes are replayed unchanged. An envelope is a JSON object with a root boolean
-  `success` and a root `metadata` object; an unwrapped endpoint's own `metadata` property is never touched.
+- Only envelopes of wrapped endpoints are refreshed. A hit of an endpoint the wrapper does not wrap (no
+  `.WithResponseWrapper()`, a controller without `[ApiController]`, `[SkipApiResponseWrapper]`, an `ExcludedPaths`
+  entry) is replayed exactly as stored, without an `X-Correlation-ID` header, even when its JSON has a root `success`
+  and `metadata` of its own. A minimal endpoint returning `Result<T>` counts as wrapped. Responses of wrapped endpoints
+  that are not JSON envelopes (a file, text) are replayed unchanged too.
 
 ## What is never cached
 

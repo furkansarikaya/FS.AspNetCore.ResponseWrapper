@@ -127,6 +127,11 @@ builder.Services.AddResponseWrapper(o => o.MapErrorType(ErrorType.Validation, 42
 Without `code`, the type keeps its current code. A code passed to the factory (`Error.NotFound("...", "USER_NOT_FOUND")`)
 always wins.
 
+The code of `ErrorType.Validation` is also the code of validation failures that carry their own status:
+`[ApiController]` model validation, `ValidationProblem(...)` and `TypedResults.ValidationProblem(...)` answer with
+`"statusCode": "INVALID_INPUT"` but keep their status `400`. A thrown `ValidationException` is an exception, not a
+`Result` error, and stays `400` with `VALIDATION_ERROR`.
+
 ## Envelope fields
 
 `With*` methods return a new result (results are immutable):

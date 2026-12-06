@@ -65,7 +65,7 @@ Behind a proxy, configure `UseForwardedHeaders` so `clientIp` is the client's ad
 | Member | Description |
 |---|---|
 | `MapException<TException>(httpStatus, code, message, exposeMessage, validationErrors)` | Maps an exception type to a status and code. See [Error handling](error-handling.md#custom-mappings). |
-| `MapErrorType(ErrorType, httpStatus, code)` | Changes the status of a `Result` error type (400–599). `code` replaces the default code; `null` keeps it. See [Result pattern](result-pattern.md#error). |
+| `MapErrorType(ErrorType, httpStatus, code)` | Changes the status of a `Result` error type (400–599). `code` replaces the default code; `null` keeps it. The `ErrorType.Validation` code also applies to validation results the framework builds (model validation, `ValidationProblem`). See [Result pattern](result-pattern.md#error). |
 | `MapPagination<TSource, TItem>(items, pagination)` | Treats a type you do not own as a page. |
 | `ResponseEnrichers` | `List<IResponseEnricher>`; modify composed success envelopes. |
 | `MetadataProviders` | `List<IMetadataProvider>`; add values to `metadata.additional`. |
@@ -120,6 +120,8 @@ register `FakeTimeProvider` (package `Microsoft.Extensions.TimeProvider.Testing`
 `metadata.executionTimeMs`:
 
 ```csharp
+using Microsoft.Extensions.Time.Testing;
+
 var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 6, 12, 0, 0, TimeSpan.Zero));
 services.AddSingleton<TimeProvider>(time);
 ```

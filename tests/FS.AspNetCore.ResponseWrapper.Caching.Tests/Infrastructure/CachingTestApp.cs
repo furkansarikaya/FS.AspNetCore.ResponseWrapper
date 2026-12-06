@@ -164,7 +164,10 @@ public static class HttpRequestMessageExtensions
         request.Headers.Add("X-Correlation-ID", correlationId);
 }
 
-/// <summary>Minimal API endpoints; the core minimal-API filter is not used, so envelopes are built by hand.</summary>
+/// <summary>
+/// Minimal API endpoints. Envelopes are built by hand and returned from wrapped endpoints (the filter writes an
+/// <c>ApiResponse&lt;T&gt;</c> unchanged), so a test controls every metadata value.
+/// </summary>
 public static class MinimalEndpoints
 {
     public sealed record Item(int Calls, string Name);
@@ -185,6 +188,15 @@ public static class MinimalEndpoints
             })
             .CacheOutput(ResponseWrapperCaching.PolicyName);
 
+        // Not wrapped, but shaped like an envelope: a root boolean "success" and a root "metadata" object.
+        app.MapGet("/minimal/own-envelope-shape", (CallCounter calls) => new
+            {
+                Success = true,
+                Calls = calls.Increment(),
+                Metadata = new { RequestId = "user-request", Timestamp = "user-time" },
+            })
+            .CacheOutput(ResponseWrapperCaching.PolicyName);
+
         app.MapGet("/minimal/text", (CallCounter calls) => $"text {calls.Increment()}")
             .CacheOutput(ResponseWrapperCaching.PolicyName);
 
@@ -201,6 +213,7 @@ public static class MinimalEndpoints
                         Method = context.Request.Method,
                     },
                 }))
+            .WithResponseWrapper()
             .CacheOutput(ResponseWrapperCaching.PolicyName);
 
         // Clears the internal stored-at header, as an application that resets response headers would.
@@ -214,6 +227,7 @@ public static class MinimalEndpoints
                     Metadata = new ResponseMetadata { RequestId = context.TraceIdentifier, Timestamp = time.GetUtcNow().UtcDateTime },
                 });
             })
+            .WithResponseWrapper()
             .CacheOutput(ResponseWrapperCaching.PolicyName);
 
         app.MapGet("/minimal/typed", (CallCounter calls) => new Item(calls.Increment(), "typed"))

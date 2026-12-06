@@ -342,6 +342,8 @@ Minimal API typed results with status ≥ 400 follow the same rules (see [Minima
 ## ProblemDetails mode
 
 ```csharp
+using FS.AspNetCore.ResponseWrapper.Models;   // ErrorResponseFormat
+
 builder.Services.AddResponseWrapper(o => o.ErrorFormat = ErrorResponseFormat.ProblemDetails);
 ```
 

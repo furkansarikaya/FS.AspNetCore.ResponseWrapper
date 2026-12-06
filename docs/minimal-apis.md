@@ -5,6 +5,7 @@ otherwise.
 
 ```csharp
 using FS.AspNetCore.ResponseWrapper;
+using Microsoft.AspNetCore.Http.HttpResults;   // Results<...>, Ok<T>, NotFound
 
 builder.Services.AddResponseWrapper();
 
@@ -89,6 +90,8 @@ Location: /orders/5
 Inject it as a handler parameter:
 
 ```csharp
+using FS.AspNetCore.ResponseWrapper.Context;
+
 orders.MapGet("/", (IResponseContext context) =>
 {
     context.Message = "Orders loaded";
@@ -102,6 +105,8 @@ orders.MapGet("/", (IResponseContext context) =>
 `.WithResponseWrapper()`:
 
 ```csharp
+using FS.AspNetCore.ResponseWrapper.Errors;
+
 app.MapGet("/results/{id:int}", Result<Order> (int id) =>
     id == 1
         ? Result<Order>.Success(new Order(1, 99.90m)).WithMessage("Order found")

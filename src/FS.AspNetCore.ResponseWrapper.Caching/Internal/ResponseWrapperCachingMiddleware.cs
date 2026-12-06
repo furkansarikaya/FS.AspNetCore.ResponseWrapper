@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
+using FS.AspNetCore.ResponseWrapper.Endpoints;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -10,8 +11,9 @@ using Microsoft.Net.Http.Headers;
 namespace FS.AspNetCore.ResponseWrapper.Caching.Internal;
 
 /// <summary>
-/// Wraps Output Caching. When Output Caching serves a stored envelope, rewrites its request metadata for the current
-/// request and refreshes the correlation id header. Misses and uncached requests pass through untouched.
+/// Wraps Output Caching. When Output Caching serves a stored envelope of a wrapped endpoint, rewrites its request
+/// metadata for the current request and refreshes the correlation id header. Misses, uncached requests and hits of
+/// endpoints the wrapper does not wrap pass through untouched.
 /// </summary>
 internal sealed class ResponseWrapperCachingMiddleware(
     RequestDelegate next,
@@ -56,13 +58,23 @@ internal sealed class ResponseWrapperCachingMiddleware(
     {
         var response = context.Response;
         var storedAt = ReadStoredAt(response, state.RequestTime);
+        var body = await state.BodyFeature!.GetCapturedBodyAsync();
+
+        // Only the wrapper writes envelopes: an unwrapped endpoint's own body is replayed as stored, even when it is
+        // shaped like one (a root "success" and "metadata" of its own).
+        if (!IsWrapped(context))
+        {
+            Log.ServedUnchanged(logger, context.TraceIdentifier);
+            await WriteBodyAsync(response, body, context.RequestAborted);
+            return;
+        }
+
         var correlationId = ResolveCorrelationId(context);
         if (correlationId is not null)
         {
             response.Headers[_wrapperOptions.CorrelationIdHeaderName] = correlationId;
         }
 
-        var body = await state.BodyFeature!.GetCapturedBodyAsync();
         if (body.IsEmpty)
         {
             return;
@@ -86,8 +98,23 @@ internal sealed class ResponseWrapperCachingMiddleware(
             Log.ServedUnchanged(logger, context.TraceIdentifier);
         }
 
+        await WriteBodyAsync(response, body, context.RequestAborted);
+    }
+
+    private bool IsWrapped(HttpContext context) =>
+        context.GetEndpoint() is { } endpoint
+        && ResponseWrapperEndpoints.IsWrapped(endpoint, _wrapperOptions)
+        && !ResponseWrapperEndpoints.IsExcludedPath(context.Request.Path, _wrapperOptions);
+
+    private static async Task WriteBodyAsync(HttpResponse response, ReadOnlyMemory<byte> body, CancellationToken cancellationToken)
+    {
+        if (body.IsEmpty)
+        {
+            return;
+        }
+
         response.ContentLength = body.Length;
-        await response.Body.WriteAsync(body, context.RequestAborted);
+        await response.Body.WriteAsync(body, cancellationToken);
     }
 
     /// <summary>

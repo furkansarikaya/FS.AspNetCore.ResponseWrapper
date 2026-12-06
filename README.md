@@ -134,6 +134,8 @@ the exception handler and `AddProblemDetails()`, and is safe to call more than o
 ### `Result<T>` instead of exceptions
 
 ```csharp
+using FS.AspNetCore.ResponseWrapper.Errors;   // Result<T>, Error
+
 [HttpGet("{id:int}/profile")]
 public Result<UserDto> Profile(int id) =>
     Users.GetValueOrDefault(id) is { } user
@@ -198,6 +200,8 @@ throw new InvalidOperationException("Login failed for 'sa' on Server=db01;Passwo
 ### RFC 9457 ProblemDetails, one option away
 
 ```csharp
+using FS.AspNetCore.ResponseWrapper.Models;   // ErrorResponseFormat
+
 builder.Services.AddResponseWrapper(o => o.ErrorFormat = ErrorResponseFormat.ProblemDetails);
 ```
 
@@ -219,6 +223,8 @@ Errors become `application/problem+json`; success responses keep the envelope.
 ### Minimal APIs
 
 ```csharp
+using Microsoft.AspNetCore.Http.HttpResults;   // Results<...>, Ok<T>, NotFound
+
 var orders = app.MapGroup("/orders").WithResponseWrapper();
 
 orders.MapGet("/{id:int}", Results<Ok<Order>, NotFound> (int id) =>
@@ -242,6 +248,8 @@ envelope, and files, streams and redirects pass through untouched. `.SkipRespons
 Return a page; the items stay in `data.items` and the paging values move to `metadata.pagination`.
 
 ```csharp
+using FS.AspNetCore.ResponseWrapper.Models.Paging;   // PagedResult<T>, IPagedResult<T>
+
 [HttpGet]
 public PagedResult<Product> List(int page = 1) => catalog.GetPage(page, pageSize: 2);
 ```
@@ -269,6 +277,8 @@ shape are recognised. See [Pagination](https://github.com/furkansarikaya/FS.AspN
 return type:
 
 ```csharp
+using FS.AspNetCore.ResponseWrapper.Context;   // IResponseContext
+
 public sealed class CheckoutService(IResponseContext response)
 {
     public Receipt Checkout(Cart cart)

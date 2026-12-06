@@ -188,6 +188,10 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
   `ArgumentNullException` for a failure without a property name; such failures are grouped under `""`.
 - Caching: a cached JSON object that was not an envelope but had a root `metadata` object (an unwrapped endpoint) had
   that object rewritten on hits; only objects with a root boolean `success` are refreshed.
+- Caching: a hit of an endpoint the wrapper does not wrap (no `.WithResponseWrapper()`, a controller without
+  `[ApiController]`, `[SkipApiResponseWrapper]`, an `ExcludedPaths` entry) whose own JSON had a root `success` and
+  `metadata` got `metadata.cache` added to that object and an `X-Correlation-ID` header the miss did not have. Hits are
+  refreshed only for wrapped endpoints (`ResponseWrapperEndpoints.IsWrapped`); others are replayed exactly as stored.
 - Transformation: `Partial` and `Email` masking could keep half of a surrogate pair (emoji and other non-BMP
   characters), which was written as `U+FFFD` and revealed part of the masked character; the whole character is masked.
 - Caching: with `IncludeUserAgent`, `IncludeClientIp`, `IncludeRequestSize` or `EchoedRequestHeaders`, a hit replayed

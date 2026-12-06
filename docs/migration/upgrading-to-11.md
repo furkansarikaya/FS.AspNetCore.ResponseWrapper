@@ -101,11 +101,15 @@ Related changes:
 services.AddResponseWrapper(o => o.DateTimeProvider = () => fixedTime);
 
 // 11.0
-services.AddSingleton<TimeProvider>(new FakeTimeProvider(fixedTime)); // Microsoft.Extensions.TimeProvider.Testing
+using Microsoft.Extensions.Time.Testing; // package Microsoft.Extensions.TimeProvider.Testing
+
+services.AddSingleton<TimeProvider>(new FakeTimeProvider(fixedTime));
 services.AddResponseWrapper();
 ```
 
-`metadata.requestId` is now `HttpContext.TraceIdentifier`.
+A `FakeTimeProvider` does not move on its own, so `executionTimeMs` stays `0` until you call `Advance(...)`.
+
+`metadata.requestId` is now `HttpContext.TraceIdentifier` (10.x: a new GUID per request).
 
 ## 7. Personal data in metadata is opt-in
 
@@ -123,14 +127,24 @@ services.AddResponseWrapper(o =>
 });
 ```
 
-The values appear under `metadata.additional` (`clientIp`, `userAgent`, `user`, `requestSizeBytes`, and each echoed header
-by its name).
+The values appear under `metadata.additional`, with new key names:
+
+| 10.x key | 11.0 key | Option |
+|---|---|---|
+| `ClientIP` | `clientIp` | `IncludeClientIp` |
+| `UserAgent` | `userAgent` | `IncludeUserAgent` |
+| `AuthenticatedUser` | `user` | `IncludeUserName` |
+| `RequestSizeBytes` | `requestSizeBytes` | `IncludeRequestSize` |
+| `X-Custom-*` headers by name | each listed header by its name, for example `X-Custom-Tenant` | `EchoedRequestHeaders` |
+
+Update clients that read the 10.x keys.
 
 ## 8. Correlation id, paths and types
 
 | Behaviour | 10.x | 11.0 |
 |---|---|---|
 | Incoming `X-Correlation-ID` | echoed as received | used only if 1–128 chars of `A–Z a–z 0–9 - _ . : / + =`; else the W3C trace id |
+| `correlationId` without the header | `HttpContext.TraceIdentifier` | the W3C trace id of the request (`TraceIdentifier` when no `Activity` exists) |
 | Correlation id response header | — | returned in `X-Correlation-ID` (`CorrelationIdHeaderName`) |
 | `ExcludedPaths` | raw prefix: `/api/use` also excluded `/api/users` | whole segments: `/api/use` excludes only `/api/use` and below; a trailing `/` is ignored |
 | `ExcludedPaths` entry without leading `/` | silently never matched | startup error |
@@ -340,6 +354,7 @@ references OpenTelemetry, OpenAPI UIs or cache providers.
 | 10.x | 11.0 |
 |---|---|
 | `PresetType` (9 values) | `ResponseWrapperPreset { Minimal, Standard, Full }` |
+| namespaces `FS.AspNetCore.ResponseWrapper.Extensions.Presets`, `.Extensions.Models` | removed: everything is in `FS.AspNetCore.ResponseWrapper.Extensions` |
 | `AddResponseWrapperWithPreset(preset, serviceName)` | `AddResponseWrapperDefaults(preset, configure)` |
 | `AddResponseWrapperEnterprise(serviceName, redisConfiguration, enableSwashbuckle, enableNSwag, enableScalar)` | `AddResponseWrapperDefaults(ResponseWrapperPreset.Full)` + Redis store, telemetry and OpenAPI registered by the application |
 | `AddResponseWrapperGDPR(serviceName)` | `AddResponseWrapperDefaults(ResponseWrapperPreset.Standard)` + `[Mask]` |
