@@ -25,9 +25,10 @@
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
 
-    <!-- Checks the package layout on pack. Add PackageValidationBaselineVersion (11.0.0) once 11.0.0 is published,
-         so minor releases fail on accidental breaking changes. -->
+    <!-- Checks the package layout on pack and compares the public API with the published baseline, so an accidental
+         breaking change fails the build. Raise the baseline only with a new major version. -->
     <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageValidationBaselineVersion>11.0.0</PackageValidationBaselineVersion>
   </PropertyGroup>
 
   <ItemGroup>
