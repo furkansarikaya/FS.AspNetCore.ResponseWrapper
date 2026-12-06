@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/FS.AspNetCore.ResponseWrapper.Benchmarks/FS.AspNetCore.ResponseWrapper.Benchmarks.csproj" />
+  </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/FS.AspNetCore.ResponseWrapper.Examples/FS.AspNetCore.ResponseWrapper.Examples.csproj" />
   </Folder>
@@ -11,5 +14,9 @@
     <Project Path="src/FS.AspNetCore.ResponseWrapper.OpenTelemetry/FS.AspNetCore.ResponseWrapper.OpenTelemetry.csproj" />
     <Project Path="src/FS.AspNetCore.ResponseWrapper.Transformation/FS.AspNetCore.ResponseWrapper.Transformation.csproj" />
     <Project Path="src/FS.AspNetCore.ResponseWrapper/FS.AspNetCore.ResponseWrapper.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FS.AspNetCore.ResponseWrapper.IntegrationTests/FS.AspNetCore.ResponseWrapper.IntegrationTests.csproj" />
+    <Project Path="tests/FS.AspNetCore.ResponseWrapper.Tests/FS.AspNetCore.ResponseWrapper.Tests.csproj" />
   </Folder>
 </Solution>
