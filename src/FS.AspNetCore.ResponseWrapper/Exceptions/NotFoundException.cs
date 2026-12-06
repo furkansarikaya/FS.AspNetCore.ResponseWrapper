@@ -2,7 +2,7 @@ namespace FS.AspNetCore.ResponseWrapper.Exceptions;
 
 /// <summary>
 /// Represents errors that occur when a requested resource cannot be found in the application.
-/// This exception is automatically handled by the GlobalExceptionHandlingMiddleware and results
+/// This exception is automatically handled by the ResponseWrapper exception handler and results
 /// in a structured HTTP 404 Not Found response with customizable error messaging and resource identification.
 /// </summary>
 /// <remarks>
@@ -35,9 +35,8 @@ public class NotFoundException : ApplicationExceptionBase
     /// This constructor provides structured resource identification that enables consistent error messaging
     /// and logging across the application. The formatted message follows the pattern "{name} ({key}) was not found."
     /// which provides clear context about both what was being searched for and what identifier was used.
-    /// 
-    /// The structured approach also enables automatic error code generation based on the resource name,
-    /// supporting systematic client-side error handling for different resource types.
+    /// The error code is <c>NOT_FOUND</c>; use <see cref="NotFoundException(string, string)"/> for a resource-specific
+    /// code.
     /// </remarks>
     public NotFoundException(string name, object key) : base($"{name} ({key}) was not found.", "NOT_FOUND")
     {

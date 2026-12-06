@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace FS.AspNetCore.ResponseWrapper.Models;
 
 /// <summary>
@@ -28,9 +30,10 @@ namespace FS.AspNetCore.ResponseWrapper.Models;
 /// environments for optimization work, teams should consider whether to include them in production
 /// responses based on security and performance considerations.
 /// 
-/// **Integration Requirements**: This metadata is populated through database interceptors and
-/// requires coordination between the ResponseWrapper system and the data access layer to capture
-/// accurate statistics.
+/// **Integration Requirements**: ResponseWrapper does not measure queries. With
+/// <c>ResponseWrapperOptions.EnableQueryStatistics</c> on, it reads an <c>IDictionary&lt;string, object&gt;</c> that the
+/// application stores in <c>HttpContext.Items["QueryStats"]</c> (keys <c>QueriesCount</c>, <c>ExecutionTimeMs</c>,
+/// <c>CacheHits</c>, <c>CacheMisses</c>, <c>ExecutedQueries</c>), for example from an EF Core interceptor.
 /// </remarks>
 public class QueryMetadata
 {
@@ -175,7 +178,8 @@ public class QueryMetadata
     /// enabling developers to analyze query patterns and identify optimization opportunities.
     /// </summary>
     /// <value>
-    /// An array of query descriptions or summaries, or null if query logging is not enabled.
+    /// An array of query descriptions or summaries, or null if query logging is not enabled; a null value is omitted
+    /// from the JSON, like the envelope's other null members.
     /// This detailed information is primarily useful in development environments for debugging
     /// and performance analysis.
     /// </value>
@@ -208,5 +212,6 @@ public class QueryMetadata
     /// and testing environments while potentially disabling it in production for security
     /// and performance reasons.
     /// </remarks>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? ExecutedQueries { get; set; }
 }

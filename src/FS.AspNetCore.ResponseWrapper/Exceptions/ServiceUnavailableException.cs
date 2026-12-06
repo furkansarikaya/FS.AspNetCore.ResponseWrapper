@@ -2,7 +2,7 @@ namespace FS.AspNetCore.ResponseWrapper.Exceptions;
 
 /// <summary>
 /// Represents errors that occur when required services or dependencies are temporarily unavailable.
-/// This exception is automatically handled by the GlobalExceptionHandlingMiddleware and results
+/// This exception is automatically handled by the ResponseWrapper exception handler and results
 /// in a structured HTTP 503 Service Unavailable response for service dependency issues.
 /// </summary>
 /// <remarks>

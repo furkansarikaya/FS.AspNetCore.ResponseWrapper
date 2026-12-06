@@ -1,0 +1,11 @@
+<Project>
+  <!-- NuGet never re-extracts a version that is already in the package folder, so a package repacked with the same
+       version would be tested from its previous extraction. Drop the ResponseWrapper packages before every restore. -->
+  <Target Name="DropExtractedResponseWrapperPackages" BeforeTargets="Restore;_GenerateRestoreGraph">
+    <ItemGroup>
+      <_ExtractedResponseWrapperPackage Include="$([System.IO.Directory]::GetDirectories('$(RestorePackagesPath)', 'fs.aspnetcore.responsewrapper*'))"
+                                        Condition="Exists('$(RestorePackagesPath)')" />
+    </ItemGroup>
+    <RemoveDir Directories="@(_ExtractedResponseWrapperPackage)" />
+  </Target>
+</Project>

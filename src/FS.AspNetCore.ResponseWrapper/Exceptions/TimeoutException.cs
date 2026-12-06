@@ -2,7 +2,7 @@ namespace FS.AspNetCore.ResponseWrapper.Exceptions;
 
 /// <summary>
 /// Represents errors that occur when operations exceed their allowed execution time limits.
-/// This exception is automatically handled by the GlobalExceptionHandlingMiddleware and results
+/// This exception is automatically handled by the ResponseWrapper exception handler and results
 /// in a structured HTTP 408 Request Timeout response for operation timeout scenarios.
 /// </summary>
 /// <remarks>

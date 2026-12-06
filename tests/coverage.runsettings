@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="Code Coverage">
+        <Configuration>
+          <CodeCoverage>
+            <ModulePaths>
+              <!-- Every shipped package assembly is measured. A new package adds its ModulePath here and its folder
+                   to SOURCE_ROOTS in tests/coverage_report.py together with its test project. -->
+              <Include>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.dll$</ModulePath>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.FluentValidation\.dll$</ModulePath>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.Transformation\.dll$</ModulePath>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.Caching\.dll$</ModulePath>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.Extensions\.dll$</ModulePath>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.OpenApi\.Swashbuckle\.dll$</ModulePath>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.OpenApi\.NSwag\.dll$</ModulePath>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.OpenApi\.dll$</ModulePath>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.OpenApi\.Scalar\.dll$</ModulePath>
+              </Include>
+              <Exclude>
+                <ModulePath>.*\.Tests\.dll$</ModulePath>
+                <ModulePath>.*\.IntegrationTests\.dll$</ModulePath>
+                <ModulePath>.*\.Benchmarks\.dll$</ModulePath>
+                <ModulePath>.*\.Examples\.dll$</ModulePath>
+              </Exclude>
+            </ModulePaths>
+            <Attributes>
+              <Exclude>
+                <Attribute>^System\.Diagnostics\.CodeAnalysis\.ExcludeFromCodeCoverageAttribute$</Attribute>
+              </Exclude>
+            </Attributes>
+          </CodeCoverage>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

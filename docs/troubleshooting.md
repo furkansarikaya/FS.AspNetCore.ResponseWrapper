@@ -1,671 +1,134 @@
-# Troubleshooting Guide
+# Troubleshooting
 
-Common issues and their solutions when using ResponseWrapper.
+## Responses are not wrapped
 
-## Table of Contents
+| Check | Fix |
+|---|---|
+| `AddResponseWrapper()` is called | Register it in `Program.cs`. Without it, a `.WithResponseWrapper()` endpoint throws `InvalidOperationException` on its first request. |
+| MVC controller has `[ApiController]` | Add it (class or assembly level), or set `WrapOnlyApiControllers = false`. |
+| Minimal API endpoint or group has `.WithResponseWrapper()` | Minimal APIs are opt-in. |
+| The path is not under an `ExcludedPaths` entry | Entries match whole segments: `/api` excludes everything below `/api`. A trailing `/` is ignored (`/api/` is `/api`). |
+| The action has no `[SkipApiResponseWrapper]` and the endpoint no `.SkipResponseWrapper()` | Remove it. |
+| The result is an object result | `FileResult`, `ContentResult`, redirects and custom `ActionResult` types are not wrapped. Return the object or `Ok(object)`. Minimal API results returned by an action (`TypedResults.Ok(value)`) are wrapped when they carry a value; `TypedResults.Text`, files and redirects are not. |
+| The result does not implement `ISpecialResult` | Results implementing it are never wrapped. |
+| The result or data type is not in `ExcludedTypes` | Derived types match too. |
+| `WrapSuccessResponses` is `true` | |
 
-- [Installation Issues](#installation-issues)
-- [Configuration Issues](#configuration-issues)
-- [Wrapping Not Working](#wrapping-not-working)
-- [Pagination Issues](#pagination-issues)
-- [Error Handling Issues](#error-handling-issues)
-- [Performance Issues](#performance-issues)
-- [OpenAPI/Swagger Issues](#openapiswagger-issues)
-- [Enterprise Extensions Issues](#enterprise-extensions-issues)
+## Exceptions are not turned into error envelopes
 
-## Installation Issues
+- `app.UseExceptionHandler()` must be in the pipeline, as the first middleware. It replaces the obsolete
+  `GlobalExceptionHandlingMiddleware`.
+- Exceptions thrown by middleware registered before `UseExceptionHandler()` are not covered. Middleware registered
+  after it that catches exceptions itself (for example an explicit `UseDeveloperExceptionPage()`) answers first.
+- On an endpoint that is not wrapped (Minimal API without `.WithResponseWrapper()`, controller without
+  `[ApiController]`), errors are written as ProblemDetails on purpose. See
+  [Error handling](error-handling.md#endpoints-that-are-not-wrapped).
+- `WrapErrorResponses = false`, an excluded path, a skipped endpoint, or a response that already started make the handler
+  decline; the framework's ProblemDetails answers then.
 
-### Package Not Found
+## 401, 404 or 405 responses have an empty body
 
-**Symptom:** `dotnet add package FS.AspNetCore.ResponseWrapper` fails with package not found error.
+These responses come from authentication or routing, before any endpoint runs, so there is nothing to wrap. Add
+`app.UseStatusCodePages()` to give them a ProblemDetails body. See
+[Error handling](error-handling.md#responses-the-wrapper-never-sees).
 
-**Solutions:**
+## The exception message is not in the response
 
-1. **Clear NuGet cache:**
-   ```bash
-   dotnet nuget locals all --clear
-   ```
+By design:
 
-2. **Check NuGet sources:**
-   ```bash
-   dotnet nuget list source
-   ```
-   Ensure nuget.org is in the list.
+- 5xx responses never contain exception text. Use a domain exception, `MapException<T>(..., exposeMessage: true)`, or a
+  `Result` failure when the client must see the text.
+- For domain exceptions (`NotFoundException`, `ConflictException`, ...) `message` is the configured message for the
+  status and the exception text is in `errors`.
 
-3. **Add NuGet.org explicitly:**
-   ```bash
-   dotnet nuget add source https://api.nuget.org/v3/index.json -n nuget.org
-   ```
+## Wrong status code for an exception
 
-4. **Use specific version:**
-   ```bash
-   dotnet add package FS.AspNetCore.ResponseWrapper --version 10.0.0
-   ```
+- Register it: `options.MapException<MyException>(404)`. The most derived registered type wins.
+- An `ApplicationExceptionBase.Code` or `Exception.Data["ErrorCode"]` on the instance overrides the registered code (not
+  the status).
+- `Exception.Data["ExposeMessage"] = true` turns a 5xx into 400.
 
-### Version Conflicts
+## `message` / `statusCode` from `IHasMessage` appears twice
 
-**Symptom:** Package restore fails due to version conflicts.
+In 11.0, `IHas*` values are copied to the envelope **and** stay in `data`. Mark the properties `[JsonIgnore]` to show them
+only in the envelope. See [The envelope](envelope.md#ihasmessage-ihasstatuscode-ihasmetadata).
 
-**Solutions:**
+## `IResponseContext` values are missing
 
-1. **Check your .NET version:**
-   ```bash
-   dotnet --version
-   ```
-   ResponseWrapper requires .NET 10.0 or later.
+- Set them before the action returns. Writes after the envelope is composed are ignored and logged as a warning
+  (`IsCompleted` is `true` then).
+- They apply to success envelopes only; error envelopes take message and code from the error.
+- `Result<T>.With*()` values take precedence.
 
-2. **Update your project target framework:**
-   ```xml
-   <TargetFramework>net10.0</TargetFramework>
-   ```
+## Pagination is not detected
 
-3. **Check for conflicting packages:**
-   ```bash
-   dotnet list package --include-transitive
-   ```
+See [Pagination → Troubleshooting](pagination.md#troubleshooting). The usual cause is an extra public property on the page
+type; implement `IPagedResult<T>` or use `MapPagination`.
 
-## Configuration Issues
+## `data` has different casing or is missing properties
 
-### Services Not Registered
+`data` is serialized with the application's JSON options. Check `AddControllers().AddJsonOptions(...)` (MVC) and
+`ConfigureHttpJsonOptions(...)` (Minimal APIs). The wrapper does not remove properties; `[JsonIgnore]` and
+`DefaultIgnoreCondition` do.
 
-**Symptom:** `InvalidOperationException: Unable to resolve service for type 'ILogger<ApiResponseWrapperFilter>'`
+## Startup fails with `OptionsValidationException`
 
-**Solution:** Ensure `AddResponseWrapper()` is called:
+| Message | Fix |
+|---|---|
+| `ExcludedPaths entry '...' must start with '/'` | Write `/health`, not `health`. |
+| `ExcludedPaths must not contain null, empty or whitespace entries` / `ExcludedPaths must not be null` | Remove the blank entry; use `[]` for none. |
+| `EchoedRequestHeaders must not contain null, empty or whitespace entries` / `EchoedRequestHeaders must not be null` | Remove the blank header name; use `[]` for none. |
+| `ExcludedTypes must not be null` | Use `[]` for none. |
+| `CorrelationIdHeaderName is required when EnableCorrelationId is true` | Set a header name or disable correlation ids. |
+| `ExcludedTypes must not contain null` | Remove the `null` entry. |
+| `MaxSelectedFields must be positive` / `MaxFieldDepth must be positive` / `FieldSelectionParameterName is required` | Fix the `TransformationOptions` value. |
 
-```csharp
-// ❌ Wrong - Missing AddResponseWrapper
-builder.Services.AddControllers();
+## A `[Mask]` property is written in clear text
 
-// ✅ Correct
-builder.Services.AddControllers();
-builder.Services.AddResponseWrapper();
-```
+The response was serialized with `JsonSerializerOptions` other than the application's MVC / Minimal API options (for
+example `TypedResults.Json(value, options)` on an endpoint that is not wrapped). See
+[Transformation](transformation.md#masking).
 
-### Middleware Order Wrong
+## `[Mask]` throws `InvalidOperationException`
 
-**Symptom:** Exceptions not being caught or responses not wrapped.
+`[Mask]` is only allowed on `string` properties. The exception names the property. See
+[Transformation](transformation.md#only-strings).
 
-**Solution:** Ensure correct middleware order:
+## `?fields=` returns 400
 
-```csharp
-var app = builder.Build();
+The list is malformed (empty segment such as `a..b`, whitespace), has more than `MaxSelectedFields` paths, or a path is
+deeper than `MaxFieldDepth`. Unknown field names do not cause errors; they are ignored.
 
-// ✅ Correct order
-app.UseMiddleware<GlobalExceptionHandlingMiddleware>(); // 1. First
-app.UseHttpsRedirection();                              // 2. Then HTTPS
-app.UseAuthentication();                                // 3. Then Auth
-app.UseAuthorization();                                 // 4. Then Authorization
-app.MapControllers();                                   // 5. Finally routing
+## Caching does not cache
 
-app.Run();
-```
-
-**Wrong order example:**
-```csharp
-// ❌ Wrong - Exception middleware too late
-app.UseHttpsRedirection();
-app.UseAuthentication();
-app.UseAuthorization();
-app.UseMiddleware<GlobalExceptionHandlingMiddleware>(); // Too late!
-app.MapControllers();
-```
-
-### Configuration Not Applied
-
-**Symptom:** Custom configuration options not taking effect.
+| Check | |
+|---|---|
+| `UseResponseWrapperCaching()` instead of `UseOutputCache()` | Under a bare `UseOutputCache()` the policy logs an error and disables caching. |
+| The endpoint has `[OutputCache(PolicyName = ...)]` or `.CacheOutput(...)` | Nothing is cached by default. |
+| The request is anonymous | Authenticated requests and requests with an `Authorization` header are not cached unless the policy has `VaryByUser`. |
+| `GET`/`HEAD`, status `200`, no `Set-Cookie`, no `no-store`/`private` | Other responses are never cached. |
+| Middleware order | `UseAuthentication` and `UseAuthorization` before `UseResponseWrapperCaching`. |
 
-**Solution:** Verify configuration syntax:
-
-```csharp
-// ❌ Wrong - Configuration not passed
-builder.Services.AddResponseWrapper();
-var options = new ResponseWrapperOptions { /* ... */ };
-
-// ✅ Correct - Use lambda
-builder.Services.AddResponseWrapper(options =>
-{
-    options.EnableExecutionTimeTracking = true;
-    options.ExcludedPaths = new[] { "/health" };
-});
-```
-
-## Wrapping Not Working
-
-### Responses Not Being Wrapped
-
-**Symptom:** API returns raw responses instead of wrapped format.
-
-**Checklist:**
-
-1. **✅ Controller has `[ApiController]` attribute:**
-   ```csharp
-   [ApiController] // Required!
-   [Route("api/[controller]")]
-   public class UsersController : ControllerBase { }
-   ```
-
-2. **✅ `AddResponseWrapper()` is called:**
-   ```csharp
-   builder.Services.AddResponseWrapper();
-   ```
-
-3. **✅ Endpoint not in `ExcludedPaths`:**
-   ```csharp
-   options.ExcludedPaths = new[] { "/health", "/metrics" };
-   // Ensure your endpoint is NOT in this list
-   ```
-
-4. **✅ Return type not in `ExcludedTypes`:**
-   ```csharp
-   options.ExcludedTypes = new[] { typeof(FileResult) };
-   // Ensure your return type is NOT in this list
-   ```
-
-5. **✅ No `[SkipApiResponseWrapper]` attribute:**
-   ```csharp
-   // ❌ This skips wrapping
-   [SkipApiResponseWrapper]
-   [HttpGet]
-   public User Get() { }
-
-   // ✅ This gets wrapped
-   [HttpGet]
-   public User Get() { }
-   ```
-
-### Specific Endpoint Not Wrapped
-
-**Symptom:** Some endpoints work, others don't.
-
-**Solutions:**
-
-1. **Check if endpoint is excluded:**
-   ```csharp
-   // If your endpoint is /api/health
-   options.ExcludedPaths = new[] { "/api/health" }; // Will be excluded
-   ```
-
-2. **Check return type:**
-   ```csharp
-   // IActionResult and ActionResult are wrapped
-   [HttpGet]
-   public async Task<User> Get() { } // ✅ Wrapped
-
-   [HttpGet]
-   public IActionResult Get() { } // ✅ Wrapped
-   ```
+## Cached responses show an old `requestId`
 
-3. **Check if it's a Minimal API:**
-   ```csharp
-   // ❌ Minimal APIs not supported yet
-   app.MapGet("/api/users", () => new User());
-
-   // ✅ Controller-based APIs supported
-   [HttpGet]
-   public User Get() => new User();
-   ```
-
-## Pagination Issues
-
-### Pagination Not Detected
-
-**Symptom:** Paginated responses returned as-is, metadata not extracted.
-
-**Solutions:**
-
-1. **Verify all required properties exist:**
-   ```csharp
-   public class PagedResult<T>
-   {
-       public List<T> Items { get; set; }      // ✅ Required (or "Data")
-       public int Page { get; set; }           // ✅ Required
-       public int PageSize { get; set; }       // ✅ Required
-       public int TotalPages { get; set; }     // ✅ Required
-       public int TotalItems { get; set; }     // ✅ Required (or "TotalCount")
-       public bool HasNextPage { get; set; }   // ✅ Required
-       public bool HasPreviousPage { get; set; } // ✅ Required
-   }
-   ```
-
-2. **Check property types:**
-   ```csharp
-   // ❌ Wrong types
-   public string Page { get; set; }  // Should be int
-   public int HasNextPage { get; set; } // Should be bool
-
-   // ✅ Correct types
-   public int Page { get; set; }
-   public bool HasNextPage { get; set; }
-   ```
-
-3. **Enable pagination detection:**
-   ```csharp
-   builder.Services.AddResponseWrapper(options =>
-   {
-       options.EnablePaginationMetadata = true; // Ensure this is true
-   });
-   ```
-
-### Items Property Empty
-
-**Symptom:** `data.items` is empty or null.
-
-**Solutions:**
-
-1. **Use supported property names:**
-   ```csharp
-   // ✅ Supported
-   public List<T> Items { get; set; }
-   public List<T> Data { get; set; }
-
-   // ❌ Not supported
-   public List<T> Results { get; set; }
-   public List<T> Records { get; set; }
-   ```
-
-2. **Ensure list is initialized:**
-   ```csharp
-   // ❌ Null list
-   public List<T> Items { get; set; }
-
-   // ✅ Initialized list
-   public List<T> Items { get; set; } = new();
-   ```
-
-### Wrong Page Count
-
-**Symptom:** `TotalPages` calculation is wrong.
-
-**Solution:** Ensure correct calculation:
-
-```csharp
-// ✅ Correct calculation
-var totalPages = (int)Math.Ceiling(totalItems / (double)pageSize);
-
-// ❌ Wrong - integer division
-var totalPages = totalItems / pageSize; // 93 / 20 = 4 (should be 5)
-```
-
-## Error Handling Issues
-
-### Exceptions Not Caught
-
-**Symptom:** Unhandled exceptions, no wrapped error response.
-
-**Solutions:**
-
-1. **Add exception middleware:**
-   ```csharp
-   app.UseMiddleware<GlobalExceptionHandlingMiddleware>();
-   ```
-
-2. **Ensure middleware is first:**
-   ```csharp
-   // ✅ Correct - First in pipeline
-   app.UseMiddleware<GlobalExceptionHandlingMiddleware>();
-   app.UseAuthentication();
-   app.UseAuthorization();
-   ```
-
-3. **Check if exception is caught elsewhere:**
-   ```csharp
-   // ❌ Wrong - Catching exception before middleware
-   try
-   {
-       return await _service.GetAsync(id);
-   }
-   catch (Exception ex)
-   {
-       return BadRequest(ex.Message); // Middleware can't catch this
-   }
-
-   // ✅ Correct - Let exception propagate
-   return await _service.GetAsync(id);
-   // Exception will be caught by middleware
-   ```
-
-### Wrong HTTP Status Code
-
-**Symptom:** Getting 500 instead of 404, or wrong status codes.
-
-**Solutions:**
-
-1. **Use correct exception type:**
-   ```csharp
-   // ❌ Wrong - Generic exception = 500
-   throw new Exception("User not found");
-
-   // ✅ Correct - NotFoundException = 404
-   throw new NotFoundException("User", userId);
-   ```
-
-2. **Check exception mapping:**
-   ```csharp
-   // Built-in mappings:
-   ValidationException        → 400
-   NotFoundException         → 404
-   BusinessException         → 400
-   ConflictException         → 409
-   UnauthorizedException     → 401
-   ForbiddenAccessException  → 403
-   TimeoutException          → 408
-   TooManyRequestsException  → 429
-   ServiceUnavailableException → 503
-   ```
-
-### Error Message Not Showing
-
-**Symptom:** Generic error message shown instead of specific one.
-
-**Solutions:**
-
-1. **Use `ExposeMessage` for safe messages:**
-   ```csharp
-   try
-   {
-       // Some operation
-   }
-   catch (Exception ex)
-   {
-       ex.Data["ExposeMessage"] = true; // Show actual message
-       throw;
-   }
-   ```
-
-2. **Use built-in exceptions:**
-   ```csharp
-   // ✅ Message will be shown
-   throw new NotFoundException("User", userId);
-   throw new ValidationException("Email is required");
-
-   // ❌ Message hidden for security (500 error)
-   throw new Exception("Database connection failed");
-   ```
-
-3. **Check environment:**
-   ```csharp
-   // In production, some messages are hidden for security
-   // Use custom error messages in configuration
-   errorMessages.NotFoundErrorMessage = "Resource not found";
-   ```
-
-## Performance Issues
-
-### High Response Time
-
-**Symptom:** API responses are slow after adding ResponseWrapper.
-
-**Solutions:**
-
-1. **Disable unnecessary features:**
-   ```csharp
-   builder.Services.AddResponseWrapper(options =>
-   {
-       options.EnableExecutionTimeTracking = false; // Disable if not needed
-       options.EnableQueryStatistics = false;        // Disable if not needed
-   });
-   ```
-
-2. **Check pagination reflection cache:**
-   - First request: ~1-2ms overhead (reflection)
-   - Subsequent requests: ~0.1ms overhead (cached)
-   - This is normal and expected
-
-3. **Profile your actual business logic:**
-   ```csharp
-   // ResponseWrapper overhead is minimal (<5ms typically)
-   // Check your service layer for actual bottlenecks
-   var stopwatch = Stopwatch.StartNew();
-   var result = await _service.GetDataAsync(); // Check this
-   stopwatch.Stop();
-   ```
-
-### Memory Usage High
-
-**Symptom:** Increased memory consumption.
-
-**Solutions:**
-
-1. **ResponseWrapper has minimal memory footprint**
-   - Reflection cache is per-type, not per-request
-   - Metadata objects are small
-
-2. **Check for actual memory leaks in your code:**
-   ```csharp
-   // ❌ Potential memory leak
-   private static List<User> _cache = new(); // Growing indefinitely
-
-   // ✅ Use proper caching
-   private readonly IMemoryCache _cache;
-   ```
-
-## OpenAPI/Swagger Issues
-
-### Swagger Not Showing Wrapped Responses
-
-**Symptom:** Swagger shows raw response types instead of wrapped format.
-
-**Solutions:**
-
-1. **Install OpenAPI package:**
-   ```bash
-   dotnet add package FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle
-   ```
-
-2. **Configure OpenAPI integration:**
-   ```csharp
-   builder.Services.AddSwaggerGen();
-   builder.Services.AddResponseWrapperOpenApi();
-
-   app.UseSwagger();
-   app.UseSwaggerUI();
-   ```
-
-3. **Ensure correct package for your setup:**
-   - Swashbuckle: `FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle`
-   - NSwag: `FS.AspNetCore.ResponseWrapper.OpenApi.NSwag`
-   - Scalar: `FS.AspNetCore.ResponseWrapper.OpenApi.Scalar`
-
-### Duplicate Properties in Swagger
-
-**Symptom:** Properties appear in both `data` and `metadata` sections.
-
-**Solution:** This is by design! The OpenAPI packages show the full wrapped structure:
-- `statusCode` and `message` from your DTO are promoted to top level
-- Pagination info is extracted to `metadata.pagination`
-- Original properties are still in `data` for clarity
-
-If you want to hide them in your actual API responses, use:
-```csharp
-public class MyResult : IHasStatusCode
-{
-    [JsonIgnore(Condition = JsonIgnoreCondition.Always)]
-    public string StatusCode { get; set; } = string.Empty;
-}
-```
-
-### Missing Response Headers in Swagger
-
-**Symptom:** X-Request-ID and other headers not shown in Swagger.
-
-**Solution:** Response headers are automatically added by the enhanced OpenAPI packages:
-- X-Request-ID
-- X-Correlation-ID
-- ETag (if caching enabled)
-- Cache-Control (if caching enabled)
-
-Ensure you're using the enhanced OpenAPI packages, not just basic Swashbuckle.
-
-## Enterprise Extensions Issues
-
-### Extensions Package Not Working
-
-**Symptom:** `AddResponseWrapperWithPreset` not found.
-
-**Solutions:**
-
-1. **Install the meta package:**
-   ```bash
-   dotnet add package FS.AspNetCore.ResponseWrapper.Extensions
-   ```
-
-2. **Add using statement:**
-   ```csharp
-   using FS.AspNetCore.ResponseWrapper.Extensions;
-   ```
-
-3. **Check package version compatibility:**
-   ```bash
-   dotnet list package
-   ```
-
-### Preset Configuration Not Applied
-
-**Symptom:** Preset features not working as expected.
-
-**Solutions:**
-
-1. **Use correct preset type:**
-   ```csharp
-   // Available presets:
-   PresetType.Minimal
-   PresetType.Basic
-   PresetType.Standard
-   PresetType.Advanced
-   PresetType.Enterprise
-   PresetType.GDPR
-   PresetType.Performance
-   PresetType.Development
-   PresetType.Production
-   ```
-
-2. **Add middleware:**
-   ```csharp
-   builder.Services.AddResponseWrapperWithPreset(PresetType.Enterprise, "MyAPI");
-
-   var app = builder.Build();
-   app.UseResponseWrapperExtensions(); // Don't forget this!
-   ```
-
-### Caching Not Working
-
-**Symptom:** Responses not cached despite configuration.
-
-**Solutions:**
-
-1. **Install caching package:**
-   ```bash
-   dotnet add package FS.AspNetCore.ResponseWrapper.Caching
-   ```
-
-2. **Configure caching:**
-   ```csharp
-   builder.Services.AddResponseWrapperCaching(options =>
-   {
-       options.DefaultCacheDuration = TimeSpan.FromMinutes(5);
-   });
-   ```
-
-3. **Add cache attribute to endpoints:**
-   ```csharp
-   [HttpGet]
-   [ResponseCache(Duration = 300)] // 5 minutes
-   public async Task<User> Get(int id) { }
-   ```
-
-### OpenTelemetry Not Sending Traces
-
-**Symptom:** No traces appearing in monitoring tools.
-
-**Solutions:**
-
-1. **Install OpenTelemetry package:**
-   ```bash
-   dotnet add package FS.AspNetCore.ResponseWrapper.OpenTelemetry
-   ```
-
-2. **Configure exporter:**
-   ```csharp
-   builder.Services.AddResponseWrapperOpenTelemetry(options =>
-   {
-       options.ServiceName = "MyAPI";
-       options.ServiceVersion = "1.0.0";
-   })
-   .AddOtlpExporter(otlpOptions =>
-   {
-       otlpOptions.Endpoint = new Uri("http://localhost:4317");
-   });
-   ```
-
-3. **Check endpoint connectivity:**
-   ```bash
-   curl http://localhost:4317
-   ```
-
-## Common Error Messages
-
-### "Unable to resolve service"
-
-**Full error:** `System.InvalidOperationException: Unable to resolve service for type 'Microsoft.Extensions.Logging.ILogger<FS.AspNetCore.ResponseWrapper.Filters.ApiResponseWrapperFilter>'`
-
-**Cause:** `AddResponseWrapper()` not called.
-
-**Fix:**
-```csharp
-builder.Services.AddResponseWrapper();
-```
-
-### "Sequence contains no elements"
-
-**Cause:** Empty collection accessed with `.First()` or `.Single()`.
-
-**Fix:** Use `.FirstOrDefault()` and check for null:
-```csharp
-// ❌ Wrong
-var user = users.First();
-
-// ✅ Correct
-var user = users.FirstOrDefault();
-if (user == null)
-    throw new NotFoundException("User", id);
-```
-
-### "Object reference not set to an instance of an object"
-
-**Cause:** Null reference in pagination detection or response wrapping.
-
-**Fix:** Ensure objects are initialized:
-```csharp
-// ❌ Wrong
-public List<Product> Items { get; set; }
-
-// ✅ Correct
-public List<Product> Items { get; set; } = new();
-```
-
-## Still Having Issues?
-
-If you're still experiencing issues after trying these solutions:
-
-1. **Check the GitHub Issues:** [https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/issues](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/issues)
-
-2. **Enable detailed logging:**
-   ```csharp
-   builder.Logging.SetMinimumLevel(LogLevel.Debug);
-   ```
-
-3. **Create a minimal reproduction:**
-   - Create a new project
-   - Add only ResponseWrapper
-   - Try to reproduce the issue
-   - Share the minimal code
-
-4. **Report the issue:**
-   - Provide .NET version
-   - Provide ResponseWrapper version
-   - Provide steps to reproduce
-   - Include error messages and stack traces
-
----
-
-[← Back to Examples](examples.md) | [Next: Enterprise Features →](enterprise/README.md)
+- The endpoint uses an Output Caching policy of its own (`.CacheOutput()`, `[OutputCache(Duration = 60)]`) instead of
+  `ResponseWrapperCaching.PolicyName` or `ResponseWrapperCachePolicy`: those entries are replayed byte for byte. (Under a
+  bare `UseOutputCache()` the ResponseWrapper policy does not cache at all.)
+- The application uses a custom `PropertyNamingPolicy`: the cache recognizes the metadata fields under the built-in
+  policies only.
+- The stored response was compressed by a middleware placed after `UseResponseWrapperCaching()`: put response
+  compression before it.
+
+## Telemetry tags do not appear
+
+- `EnableTelemetryTags` must be `true` (default).
+- Tracing needs `AddAspNetCoreInstrumentation()` in `WithTracing`; the metric tag needs it in `WithMetrics`.
+- Span tags are only set on recorded activities; check the sampler.
+
+## Swagger / OpenAPI shows unwrapped schemas
+
+See [OpenAPI](openapi.md).
+
+## Upgrading from 10.x
+
+See [Upgrading to 11.0](migration/upgrading-to-11.md).

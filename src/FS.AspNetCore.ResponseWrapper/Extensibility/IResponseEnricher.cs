@@ -5,27 +5,23 @@ namespace FS.AspNetCore.ResponseWrapper.Extensibility;
 
 /// <summary>
 /// Defines a contract for enriching API responses after they have been wrapped.
-/// Extension packages (OpenTelemetry, Caching, etc.) implement this interface to add
-/// custom metadata, headers, or perform additional processing on wrapped responses.
+/// Applications implement this interface to add custom metadata, headers, or perform
+/// additional processing on wrapped responses.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The IResponseEnricher interface provides a powerful extensibility point in the
-/// ResponseWrapper pipeline, allowing extension packages to enhance responses after
-/// the core wrapping logic has completed but before the response is sent to the client.
+/// The IResponseEnricher interface provides an extensibility point in the ResponseWrapper
+/// pipeline, allowing applications to enhance responses after the core wrapping logic has
+/// completed but before the response is sent to the client. Enrichers are registered with
+/// <c>options.ResponseEnrichers.Add(...)</c> and run for success envelopes only; error envelopes are not enriched.
 /// </para>
 ///
 /// <para><strong>Execution Order:</strong></para>
 /// <para>
-/// Enrichers are executed in a specific order controlled by the <see cref="Order"/> property.
-/// The recommended ordering scheme is:
+/// Enrichers run in ascending <see cref="Order"/>; enrichers with the same order run in
+/// registration order. No ranges are reserved: the core package and the add-on packages
+/// register no enrichers of their own.
 /// </para>
-/// <list type="bullet">
-/// <item><description>0-49: Reserved for core ResponseWrapper enrichers</description></item>
-/// <item><description>50-99: Caching enrichers (execute before telemetry to include cache metadata)</description></item>
-/// <item><description>100-199: OpenTelemetry enrichers (execute after caching to capture complete metadata)</description></item>
-/// <item><description>200+: Custom user-defined enrichers</description></item>
-/// </list>
 ///
 /// <para><strong>Common Use Cases:</strong></para>
 /// <list type="bullet">
@@ -44,16 +40,15 @@ namespace FS.AspNetCore.ResponseWrapper.Extensibility;
 ///
 /// <para><strong>Performance Considerations:</strong></para>
 /// <para>
-/// Enrichers are executed synchronously in the response pipeline. Heavy operations
-/// should be offloaded to background tasks or implemented asynchronously to avoid
-/// blocking the response.
+/// Enrichers are awaited one after another in the response pipeline, so a slow enricher
+/// delays every response. Keep them fast; offload heavy work.
 /// </para>
 /// </remarks>
 /// <example>
 /// <code>
 /// public class CustomHeaderEnricher : IResponseEnricher
 /// {
-///     public int Order => 200; // Custom enrichers start at 200
+///     public int Order => 0; // lower values run first
 ///
 ///     public Task EnrichAsync&lt;T&gt;(ApiResponse&lt;T&gt; response, HttpContext context)
 ///     {
@@ -81,19 +76,9 @@ public interface IResponseEnricher
     /// Gets the execution order for this enricher. Lower values execute first.
     /// </summary>
     /// <value>
-    /// An integer representing the execution priority. The recommended ranges are:
-    /// <list type="bullet">
-    /// <item><description>0-49: Core enrichers (reserved)</description></item>
-    /// <item><description>50-99: Caching enrichers</description></item>
-    /// <item><description>100-199: OpenTelemetry enrichers</description></item>
-    /// <item><description>200+: Custom enrichers</description></item>
-    /// </list>
+    /// An integer representing the execution priority. Enrichers with the same value run in
+    /// registration order; no ranges are reserved.
     /// </value>
-    /// <remarks>
-    /// The order property allows fine-grained control over the enrichment pipeline.
-    /// For example, caching enrichers (Order = 50) run before OpenTelemetry enrichers
-    /// (Order = 100) so that cache-related metadata is available when telemetry is recorded.
-    /// </remarks>
     int Order { get; }
 
     /// <summary>
@@ -130,10 +115,6 @@ public interface IResponseEnricher
     /// modifying the response data directly.
     /// </description></item>
     /// <item><description>
-    /// Handle exceptions gracefully. Unhandled exceptions will cause the entire
-    /// request to fail. Consider logging errors and returning successfully.
-    /// </description></item>
-    /// <item><description>
     /// For conditional enrichment, check endpoint metadata or request properties
     /// to determine if enrichment is needed.
     /// </description></item>
@@ -145,10 +126,17 @@ public interface IResponseEnricher
     ///
     /// <para><strong>Error Handling:</strong></para>
     /// <para>
-    /// If an enricher throws an exception, it will propagate up and cause the request
-    /// to fail. Implementations should catch and log exceptions internally if they
-    /// want to allow the request to proceed even if enrichment fails.
+    /// If an enricher throws, the exception is logged and the enricher is skipped: the response is
+    /// sent without its changes. An enricher whose <see cref="IsCritical"/> is <c>true</c> fails the
+    /// request instead. <see cref="OperationCanceledException"/> always propagates.
     /// </para>
     /// </remarks>
     Task EnrichAsync<T>(ApiResponse<T> response, HttpContext context);
+
+    /// <summary>
+    /// Whether a failure of this enricher must fail the request instead of being logged and skipped.
+    /// Return <c>true</c> for enrichers that protect data (for example masking), so a failure can never
+    /// send unprotected data to the client. Default: <c>false</c>.
+    /// </summary>
+    bool IsCritical => false;
 }

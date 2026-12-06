@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <ProjectReference Include="../../src/FS.AspNetCore.ResponseWrapper/FS.AspNetCore.ResponseWrapper.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,30 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Package versions live in Directory.Packages.props (Central Package Management).
+  # Runtime dependencies become the dependency floor of the published packages, so they are reviewed apart from the
+  # build and test tooling. tests/PackageSmoke references this repository's own packages, resolved from the local
+  # nupkgs folder in CI: never bump them.
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "FS.AspNetCore.ResponseWrapper*"
+    groups:
+      runtime:
+        patterns:
+          - "FluentValidation"
+          - "NSwag.*"
+          - "Scalar.*"
+          - "Swashbuckle.*"
+          - "Microsoft.AspNetCore.OpenApi"
+      tooling:
+        patterns: ["*"]

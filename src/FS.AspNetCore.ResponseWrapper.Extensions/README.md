@@ -1,194 +1,90 @@
 # FS.AspNetCore.ResponseWrapper.Extensions
 
-**All-in-One Meta Package** - Complete enterprise extensions for ResponseWrapper in a single package.
+[![NuGet](https://img.shields.io/nuget/v/FS.AspNetCore.ResponseWrapper.Extensions.svg)](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper.Extensions)
+[![Downloads](https://img.shields.io/nuget/dt/FS.AspNetCore.ResponseWrapper.Extensions.svg)](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper.Extensions)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/LICENSE)
 
-## Features
-
-This meta package includes all ResponseWrapper extensions:
-
-- ✅ **OpenAPI Integration** (Swashbuckle, NSwag, Scalar)
-- ✅ **OpenTelemetry & Distributed Tracing**
-- ✅ **Caching & Performance** (Memory, Redis, SQL Server)
-- ✅ **Response Transformation & Data Masking**
-- ✅ **GDPR Compliance Helpers**
-- ✅ **Preset Configurations**
-
-## Quick Start
-
-### 1. Install Package
+[FS.AspNetCore.ResponseWrapper](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper), masking, field
+selection and envelope caching in two calls. Pick a preset, override what you need.
 
 ```bash
 dotnet add package FS.AspNetCore.ResponseWrapper.Extensions
 ```
 
-### 2. Choose Your Preset
+| Preset | Core wrapper | `[Mask]` masking | `?fields=` field selection | Output caching policy |
+|---|---|---|---|---|
+| `Minimal` | yes | | | |
+| `Standard` (default) | yes | yes | | |
+| `Full` | yes | yes | yes | yes |
 
-#### Minimal (Core Only)
-```csharp
-services.AddResponseWrapperWithPreset(PresetType.Minimal);
-```
+It references the core, Transformation and Caching packages only: no cache store, telemetry exporter or OpenAPI UI.
 
-#### Basic (Core + Memory Cache)
-```csharp
-services.AddResponseWrapperWithPreset(PresetType.Basic);
-```
-
-#### Standard (Core + Cache + Field Selection)
-```csharp
-services.AddResponseWrapperWithPreset(PresetType.Standard);
-```
-
-#### Enterprise (Full Stack)
-```csharp
-services.AddResponseWrapperWithPreset(PresetType.Enterprise, "MyService");
-```
-
-#### GDPR Compliant
-```csharp
-services.AddResponseWrapperWithPreset(PresetType.GDPRCompliant);
-```
-
-#### Performance Optimized
-```csharp
-services.AddResponseWrapperWithPreset(PresetType.Performance);
-```
-
-### 3. Configure Middleware
+## Setup
 
 ```csharp
-app.UseResponseWrapperExtensions();
-```
+using FS.AspNetCore.ResponseWrapper;
+using FS.AspNetCore.ResponseWrapper.Caching;
+using FS.AspNetCore.ResponseWrapper.Extensions;
+using FS.AspNetCore.ResponseWrapper.Transformation;
 
-## Advanced Usage
-
-### Full Enterprise Stack
-```csharp
-services.AddResponseWrapperEnterprise(
-    serviceName: "MyEnterpriseAPI",
-    redisConfiguration: "localhost:6379",
-    enableSwashbuckle: true
-);
-
-// Add Swashbuckle
-services.AddSwaggerGen(opts =>
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddResponseWrapperDefaults(ResponseWrapperPreset.Full, o =>
 {
-    opts.AddResponseWrapperSwashbuckle();
+    o.ConfigureResponseWrapper(w => w.ExcludedPaths = ["/health"]);
+    o.ConfigureCaching(c => c.DefaultPolicy.Expiration = TimeSpan.FromMinutes(5));
 });
 
-app.UseResponseWrapperExtensions();
+var app = builder.Build();
+// after UseRouting, UseCors, UseAuthentication, UseAuthorization; before the endpoints
+app.UseResponseWrapperDefaults();   // exception handler + caching middleware
+
+app.MapGet("/customers/{id:int}", (int id) => new Customer(id, "Ada Lovelace", "ada@example.com"))
+    .WithResponseWrapper()
+    .CacheOutput(ResponseWrapperCaching.PolicyName);
+
+app.Run();
+
+public sealed record Customer(int Id, string Name, [Mask(MaskStrategy.Email)] string Email);
 ```
 
-### Development Setup
-```csharp
-services.AddResponseWrapperForDevelopment("MyDevAPI");
-app.UseResponseWrapperExtensions();
-```
+The second `GET /customers/1?fields=name,email`: selected, masked, served from the cache with fresh metadata.
 
-### Production Setup
-```csharp
-services.AddResponseWrapperForProduction(
-    serviceName: "MyProductionAPI",
-    redisConfiguration: Configuration.GetConnectionString("Redis")
-);
-app.UseResponseWrapperExtensions();
-```
-
-### GDPR Compliance
-```csharp
-services.AddResponseWrapperGDPR("MyGDPRAPI");
-app.UseResponseWrapperExtensions();
-```
-
-### Performance Optimized
-```csharp
-services.AddResponseWrapperPerformance(
-    redisConfiguration: "localhost:6379",
-    cacheDurationSeconds: 1800 // 30 minutes
-);
-app.UseResponseWrapperExtensions();
-```
-
-## Preset Comparison
-
-| Preset | Caching | Transformation | Telemetry | Best For |
-|--------|---------|----------------|-----------|----------|
-| Minimal | ❌ | ❌ | ❌ | Simple APIs |
-| Basic | Memory | ❌ | ❌ | Small apps |
-| Standard | Memory | Field Selection | ❌ | Medium apps |
-| Advanced | Memory | Full | Basic | Large apps |
-| Enterprise | Memory/Redis | Full | Full | Enterprise apps |
-| GDPR | Memory | Privacy-first | Minimal | GDPR compliance |
-| Performance | Aggressive | Field Selection | Metrics | High-traffic APIs |
-| Development | Memory | Full | Verbose | Development |
-| Production | Memory/Redis | Full | OTLP | Production |
-
-## Individual Extensions
-
-You can also use individual extensions without presets:
-
-```csharp
-// Core
-services.AddResponseWrapper();
-
-// Caching
-services.AddResponseWrapperMemoryCache();
-// or
-services.AddResponseWrapperRedisCache("localhost:6379");
-
-// Transformation
-services.AddResponseWrapperTransformation();
-// or
-services.AddResponseWrapperDataMasking();
-// or
-services.AddResponseWrapperFieldSelection();
-// or
-services.AddResponseWrapperGDPRCompliance();
-
-// OpenTelemetry
-services.AddResponseWrapperOpenTelemetry("MyService");
-// or
-services.AddResponseWrapperOpenTelemetryWithExporters(
-    serviceName: "MyService",
-    useConsoleExporter: true,
-    useOtlpExporter: true
-);
-
-// Middleware
-app.UseResponseWrapperExtensions(
-    useCache: true,
-    useTelemetry: true
-);
-```
-
-## OpenAPI Integration
-
-### Swashbuckle
-```csharp
-services.AddSwaggerGen(opts =>
+```json
 {
-    opts.AddResponseWrapperSwashbuckle(
-        includeErrorExamples: true,
-        includeMetadata: true
-    );
+  "success": true,
+  "data": { "name": "Ada Lovelace", "email": "a***@example.com" },
+  "metadata": {
+    "requestId": "0HNQJMVLF9V4D:00000001", "timestamp": "2026-12-06T16:42:29.704925Z", "...": "...",
+    "cache": { "hit": true, "storedAt": "2026-12-06T16:42:29.647535Z", "age": 0 }
+  }
+}
+```
+
+`UseResponseWrapperDefaults()` adds `UseExceptionHandler()` and, when caching is on, `UseResponseWrapperCaching()`; do
+not call those yourself.
+
+## Overriding a preset
+
+```csharp
+builder.Services.AddResponseWrapperDefaults(ResponseWrapperPreset.Standard, o =>
+{
+    o.EnableFieldSelection = true;                       // add ?fields= to Standard
+    o.ConfigureTransformation(t => t.MaxSelectedFields = 20);
 });
 ```
 
-### NSwag
-```csharp
-services.AddOpenApiDocument(settings =>
-{
-    settings.AddResponseWrapper();
-});
-```
+| `ResponseWrapperDefaultsOptions` | Description |
+|---|---|
+| `EnableMasking` | Register Transformation so `[Mask]` applies (Standard, Full) |
+| `EnableFieldSelection` | Enable `?fields=` (Full) |
+| `EnableCaching` | Register the caching policies and middleware (Full) |
+| `ConfigureResponseWrapper(...)` | Configure `ResponseWrapperOptions` |
+| `ConfigureTransformation(...)` | Configure `TransformationOptions` |
+| `ConfigureCaching(...)` | Configure `ResponseWrapperCachingOptions` |
 
-### Scalar
-```csharp
-app.MapScalarApiReference(opts =>
-{
-    opts.ConfigureForResponseWrapper();
-});
-```
+## Links
 
-## License
-
-MIT License - See LICENSE file for details
+- [Presets in detail](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/extensions.md)
+- [Upgrading the 10.x presets](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/migration/upgrading-to-11.md#14-extensions)
+- [FS.AspNetCore.ResponseWrapper](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper#readme), the core package
+- [Changelog](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/CHANGELOG.md) · MIT license

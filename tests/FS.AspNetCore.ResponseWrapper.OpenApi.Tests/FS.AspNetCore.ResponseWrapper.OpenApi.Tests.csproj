@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <PackageReference Include="Verify.XunitV3" />
+    <ProjectReference Include="../../src/FS.AspNetCore.ResponseWrapper.OpenApi/FS.AspNetCore.ResponseWrapper.OpenApi.csproj" />
+    <ProjectReference Include="../../src/FS.AspNetCore.ResponseWrapper.OpenApi.Scalar/FS.AspNetCore.ResponseWrapper.OpenApi.Scalar.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../Shared/*.cs" LinkBase="Shared" />
+  </ItemGroup>
+
+</Project>

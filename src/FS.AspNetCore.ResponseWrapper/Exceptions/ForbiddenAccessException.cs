@@ -2,7 +2,7 @@ namespace FS.AspNetCore.ResponseWrapper.Exceptions;
 
 /// <summary>
 /// Represents errors that occur when a user attempts to access a resource for which they lack sufficient permissions.
-/// This exception is automatically handled by the GlobalExceptionHandlingMiddleware and results
+/// This exception is automatically handled by the ResponseWrapper exception handler and results
 /// in a structured HTTP 403 Forbidden response with customizable error messaging and permission-specific error codes.
 /// </summary>
 /// <remarks>

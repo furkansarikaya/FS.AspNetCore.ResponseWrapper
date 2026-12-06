@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- Builds and runs an application against the packed packages (CI: after "Pack"). Catches what project references
+       hide: missing dependencies, build assets that do not flow (e.g. the OpenAPI source generator's interceptors). -->
+  <PropertyGroup>
+    <PackageVersion Condition="'$(PackageVersion)' == ''">11.0.0</PackageVersion>
+    <SmokeVersion>$(PackageVersion)</SmokeVersion>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="FS.AspNetCore.ResponseWrapper" Version="$(SmokeVersion)" />
+    <PackageReference Include="FS.AspNetCore.ResponseWrapper.FluentValidation" Version="$(SmokeVersion)" />
+    <PackageReference Include="FS.AspNetCore.ResponseWrapper.Extensions" Version="$(SmokeVersion)" />
+    <PackageReference Include="FS.AspNetCore.ResponseWrapper.OpenApi.Scalar" Version="$(SmokeVersion)" />
+    <PackageReference Include="FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle" Version="$(SmokeVersion)" />
+    <PackageReference Include="FS.AspNetCore.ResponseWrapper.OpenApi.NSwag" Version="$(SmokeVersion)" />
+  </ItemGroup>
+</Project>

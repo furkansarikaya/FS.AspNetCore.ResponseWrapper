@@ -1,66 +1,12 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
-    <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
-        <LangVersion>latest</LangVersion>
-        <Nullable>enable</Nullable>
-        <ImplicitUsings>enable</ImplicitUsings>
-        <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-        <IsPackable>true</IsPackable>
+  <PropertyGroup>
+    <Description>Wraps ASP.NET Core responses (MVC controllers and Minimal APIs) in one JSON envelope: success, data, message, statusCode, errors, validationErrors and request metadata (request id, correlation id, timing, pagination). Your data is serialized unchanged with the host JsonOptions. Exceptions, Result&lt;T&gt; failures, 4xx/5xx results and model validation become error envelopes or RFC 9457 ProblemDetails through one configurable exception-to-status registry and an IExceptionHandler. Includes IResponseContext, pagination detection (IPagedResult&lt;T&gt;, MapPagination), PII-free metadata by default and OpenTelemetry span/metric tags. No package dependencies.</Description>
+    <PackageTags>aspnetcore;api;response-wrapper;envelope;minimal-api;result-pattern;error-handling;problem-details;exception-handler;pagination;correlation-id;opentelemetry</PackageTags>
+  </PropertyGroup>
 
-        <!-- Package Information -->
-        <PackageId>FS.AspNetCore.ResponseWrapper</PackageId>
-        <Version>10.0.5</Version>
-        <Authors>Furkan SARIKAYA</Authors>
-        <Company>Furkan SARIKAYA</Company>
-        <Product>FS.AspNetCore.ResponseWrapper</Product>
-        <Description>A comprehensive ASP.NET Core response wrapper that transforms your APIs into enterprise-grade endpoints with zero code changes. Automatically wraps controller responses in a consistent format with rich metadata including execution timing, correlation IDs, request tracking, and comprehensive error handling. Features intelligent application status code extraction and promotion for complex workflow management, automatic pagination metadata separation using duck typing (works with ANY pagination library), database query statistics integration, and extensive configuration options. Includes built-in exception types for common scenarios (ValidationException, NotFoundException, BusinessException, etc.), customizable error messages for localization, global exception handling middleware, and smart exclusion capabilities for specific endpoints or result types. Perfect for microservices, complex business workflows, and APIs requiring consistent client-side error handling. Supports .NET 9.0+ with minimal performance overhead and extensive debugging capabilities.</Description>
-        <Copyright>Copyright © 2025 Furkan SARIKAYA</Copyright>
-
-        <!-- Package Metadata -->
-        <PackageTags>aspnetcore;api;response;wrapper;metadata;filter;middleware;automation;json;rest;status-codes;pagination;error-handling;extensibility</PackageTags>
-        <PackageReleaseNotes>Version 10.0.2: Added extensibility framework for enterprise features. Introduced three new interfaces (IResponseEnricher, IMetadataProvider, IResponseTransformer) that enable extension packages to enhance responses, inject custom metadata, and transform data before wrapping. This backward-compatible update provides foundation for upcoming extension packages including OpenAPI/Swagger integration, OpenTelemetry tracing, HTTP caching, and response transformation capabilities. Zero breaking changes - existing applications continue to work without modifications.</PackageReleaseNotes>
-        <PackageProjectUrl>https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper</PackageProjectUrl>
-        <RepositoryUrl>https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper</RepositoryUrl>
-        <RepositoryType>git</RepositoryType>
-        <PackageLicenseExpression>MIT</PackageLicenseExpression>
-        <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
-        <PackageReadmeFile>README.md</PackageReadmeFile>
-        <PackageIcon>icon.png</PackageIcon>
-
-        <!-- Documentation -->
-        <GenerateDocumentationFile>true</GenerateDocumentationFile>
-        <DocumentationFile>bin\$(Configuration)\$(TargetFramework)\$(AssemblyName).xml</DocumentationFile>
-        <NoWarn>$(NoWarn);1591</NoWarn>
-
-        <!-- Source Link -->
-        <PublishRepositoryUrl>true</PublishRepositoryUrl>
-        <EmbedUntrackedSources>true</EmbedUntrackedSources>
-        <IncludeSymbols>true</IncludeSymbols>
-        <SymbolPackageFormat>snupkg</SymbolPackageFormat>
-    </PropertyGroup>
-
-    <ItemGroup>
-        <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    </ItemGroup>
-
-    <ItemGroup>
-        <PackageReference Include="FluentValidation" Version="12.1.1" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Abstractions" Version="10.0.5" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.5" />
-        <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.201" PrivateAssets="All" />
-    </ItemGroup>
-
-    <ItemGroup>
-        <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
-            <_Parameter1>$(AssemblyName).Tests</_Parameter1>
-        </AssemblyAttribute>
-    </ItemGroup>
-
-    <ItemGroup>
-        <None Include="..\..\README.md" Pack="true" PackagePath="\"/>
-        <Content Include="..\..\LICENSE" Pack="true" PackagePath="\"/>
-        <Content Include="icon.png" Pack="true" PackagePath="\"/>
-    </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
 
 </Project>

@@ -2,7 +2,7 @@ namespace FS.AspNetCore.ResponseWrapper.Exceptions;
 
 /// <summary>
 /// Represents errors that occur when data validation fails during request processing.
-/// This exception is automatically handled by the GlobalExceptionHandlingMiddleware and results
+/// This exception is automatically handled by the ResponseWrapper exception handler and results
 /// in a structured HTTP 400 Bad Request response with detailed validation error information and error code identification.
 /// </summary>
 /// <remarks>
@@ -20,27 +20,52 @@ public class ValidationException : ApplicationExceptionBase
     /// </summary>
     public IReadOnlyDictionary<string, string[]> Errors { get; }
 
+    private const string DefaultMessage = "One or more validation errors occurred.";
+
     /// <summary>
-    /// Initializes a new instance of the ValidationException class with validation failures from FluentValidation.
-    /// The constructor automatically processes the validation failures and organizes them into a structured
-    /// format optimized for API response generation and client-side error handling.
+    /// Whether a summary message was passed with the field errors; it then replaces the configured validation
+    /// message in the response.
     /// </summary>
-    /// <param name="failures">A collection of ValidationFailure objects from FluentValidation.</param>
-    public ValidationException(IEnumerable<FluentValidation.Results.ValidationFailure> failures)
-        : base("One or more validation errors occurred.", "VALIDATION_ERROR")
+    internal bool HasSummaryMessage { get; }
+
+    /// <summary>
+    /// Initializes a new instance with validation errors grouped by property name.
+    /// </summary>
+    /// <param name="errors">Error messages keyed by property name.</param>
+    /// <param name="message">
+    /// Optional summary message. When set, it is the response's <c>message</c> (ProblemDetails <c>title</c>);
+    /// otherwise the response uses the configured validation message (<c>ErrorMessageConfiguration.ValidationErrorMessage</c>).
+    /// </param>
+    public ValidationException(IReadOnlyDictionary<string, string[]> errors, string? message = null)
+        : base(message ?? DefaultMessage, "VALIDATION_ERROR")
     {
-        Errors = failures
-            .GroupBy(e => e.PropertyName, e => e.ErrorMessage)
-            .ToDictionary(failureGroup => failureGroup.Key, failureGroup => failureGroup.ToArray());
+        ArgumentNullException.ThrowIfNull(errors);
+        Errors = errors;
+        HasSummaryMessage = !string.IsNullOrWhiteSpace(message);
     }
 
     /// <summary>
-    /// Initializes a new instance of the ValidationException class with a custom validation error message.
+    /// Initializes a new instance from individual property/message failures, grouping them by property name.
+    /// Integrations (for example FS.AspNetCore.ResponseWrapper.FluentValidation) convert their failures to this shape.
     /// </summary>
-    /// <param name="message">The custom validation error message.</param>
+    /// <param name="failures">Pairs of property name and error message; a <c>null</c> property name groups under <c>""</c> (an object-level error).</param>
+    public ValidationException(IEnumerable<KeyValuePair<string, string>> failures)
+        : base(DefaultMessage, "VALIDATION_ERROR")
+    {
+        ArgumentNullException.ThrowIfNull(failures);
+        Errors = failures
+            .GroupBy(f => f.Key ?? string.Empty, f => f.Value, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the ValidationException class without field errors. The response <c>message</c>
+    /// is the configured validation message; <paramref name="message"/> goes into <c>errors</c>.
+    /// </summary>
+    /// <param name="message">The validation error detail.</param>
     public ValidationException(string message) : base(message, "VALIDATION_ERROR")
     {
-        Errors = new Dictionary<string, string[]>();
+        Errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -50,6 +75,6 @@ public class ValidationException : ApplicationExceptionBase
     /// <param name="code">The specific validation error code.</param>
     public ValidationException(string message, string code) : base(message, code)
     {
-        Errors = new Dictionary<string, string[]>();
+        Errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
     }
 }

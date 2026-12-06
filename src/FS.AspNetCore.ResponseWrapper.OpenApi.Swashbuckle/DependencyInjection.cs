@@ -1,53 +1,37 @@
-using FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle.Filters;
-using FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle.Models;
+using FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle.Internal;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
 namespace FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle;
 
-/// <summary>
-/// Extension methods for configuring Swashbuckle OpenAPI integration with Response Wrapper
-/// </summary>
+/// <summary>Registers the ResponseWrapper integration with Swashbuckle.</summary>
 public static class DependencyInjection
 {
     /// <summary>
-    /// Adds Response Wrapper integration to Swashbuckle OpenAPI documentation
+    /// Makes every generated Swagger document describe what ResponseWrapper really sends: the typed success envelope,
+    /// the shared error envelope (or ProblemDetails) and the metadata and pagination schemas.
+    /// Call it next to <c>AddResponseWrapper()</c> and <c>AddSwaggerGen()</c>; the order does not matter and calling
+    /// it more than once is safe (the configuration actions accumulate).
     /// </summary>
-    /// <param name="options">Swashbuckle options</param>
-    /// <param name="configureOptions">Optional configuration for Response Wrapper OpenAPI integration</param>
-    /// <returns>The same SwaggerGenOptions instance for method chaining</returns>
-    public static SwaggerGenOptions AddResponseWrapper(
-        this SwaggerGenOptions options,
-        Action<OpenApiResponseWrapperOptions>? configureOptions = null)
+    /// <param name="services">The service collection.</param>
+    /// <param name="configure">Optional add-on options.</param>
+    /// <returns>The same service collection.</returns>
+    public static IServiceCollection AddResponseWrapperSwashbuckle(
+        this IServiceCollection services,
+        Action<ResponseWrapperOpenApiOptions>? configure = null)
     {
-        var wrapperOptions = new OpenApiResponseWrapperOptions();
-        configureOptions?.Invoke(wrapperOptions);
+        ArgumentNullException.ThrowIfNull(services);
 
-        // Add operation filter to wrap responses
-        options.OperationFilter<ResponseWrapperOperationFilter>(wrapperOptions);
-
-        // Add schema filter for ApiResponse models
-        options.SchemaFilter<ResponseWrapperSchemaFilter>();
-
-        return options;
-    }
-
-    /// <summary>
-    /// Configures Swashbuckle to automatically document all responses as wrapped with ApiResponse
-    /// </summary>
-    /// <param name="options">Swashbuckle options</param>
-    /// <param name="includeErrorExamples">Whether to include error response examples (400, 401, 500)</param>
-    /// <param name="includeMetadata">Whether to include metadata schema in responses</param>
-    /// <returns>The same SwaggerGenOptions instance for method chaining</returns>
-    public static SwaggerGenOptions AddResponseWrapper(
-        this SwaggerGenOptions options,
-        bool includeErrorExamples = true,
-        bool includeMetadata = true)
-    {
-        return options.AddResponseWrapper(opts =>
+        var options = services.AddOptions<ResponseWrapperOpenApiOptions>();
+        if (configure is not null)
         {
-            opts.IncludeErrorExamples = includeErrorExamples;
-            opts.IncludeMetadataSchema = includeMetadata;
-        });
+            options.Configure(configure);
+        }
+
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IConfigureOptions<SwaggerGenOptions>, ConfigureSwaggerGen>());
+        return services;
     }
 }

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>FluentValidation integration for FS.AspNetCore.ResponseWrapper. options.MapFluentValidation() turns FluentValidation.ValidationException (ValidateAndThrow) into a 400 VALIDATION_ERROR response with per-field validationErrors; ToValidationException() and ThrowIfInvalid() convert validation results into ResponseWrapper validation errors.</Description>
+    <PackageTags>aspnetcore;response-wrapper;fluentvalidation;validation;error-handling</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="FluentValidation" />
+    <ProjectReference Include="../FS.AspNetCore.ResponseWrapper/FS.AspNetCore.ResponseWrapper.csproj" />
+  </ItemGroup>
+
+</Project>

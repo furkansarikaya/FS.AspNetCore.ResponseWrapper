@@ -1,44 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-    <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
-        <LangVersion>latest</LangVersion>
-        <Nullable>enable</Nullable>
-        <ImplicitUsings>enable</ImplicitUsings>
-        <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-        <IsPackable>true</IsPackable>
+  <PropertyGroup>
+    <Description>Scalar API reference for FS.AspNetCore.ResponseWrapper. Maps Scalar over documents produced by Microsoft.AspNetCore.OpenApi with the ResponseWrapper transformers (FS.AspNetCore.ResponseWrapper.OpenApi), so the UI shows the ApiResponse envelope the API really returns. Sensible defaults (C# HttpClient snippets, schema property order kept) that never overwrite your title or route.</Description>
+    <PackageTags>aspnetcore;response-wrapper;openapi;scalar;api-reference;documentation</PackageTags>
+  </PropertyGroup>
 
-        <!-- Package Information -->
-        <PackageId>FS.AspNetCore.ResponseWrapper.OpenApi.Scalar</PackageId>
-        <Version>10.0.5</Version>
-        <Authors>Furkan SARIKAYA</Authors>
-        <Company>Furkan SARIKAYA</Company>
-        <Product>FS.AspNetCore.ResponseWrapper.OpenApi.Scalar</Product>
-        <Description>Scalar API documentation extension for FS.AspNetCore.ResponseWrapper. Provides optimized configuration for Scalar API documentation with wrapped responses. Includes theme and display settings optimized for ResponseWrapper schemas.</Description>
-        <Copyright>Copyright © 2025 Furkan SARIKAYA</Copyright>
-
-        <!-- Package Metadata -->
-        <PackageTags>aspnetcore;api;response;wrapper;openapi;scalar;documentation</PackageTags>
-        <PackageReleaseNotes>Version 10.0.0: Initial release of Scalar extension package for ResponseWrapper.</PackageReleaseNotes>
-        <PackageProjectUrl>https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper</PackageProjectUrl>
-        <RepositoryUrl>https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper</RepositoryUrl>
-        <RepositoryType>git</RepositoryType>
-        <PackageLicenseExpression>MIT</PackageLicenseExpression>
-        <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
-
-        <!-- Documentation -->
-        <GenerateDocumentationFile>true</GenerateDocumentationFile>
-        <DocumentationFile>bin\$(Configuration)\$(TargetFramework)\$(AssemblyName).xml</DocumentationFile>
-        <NoWarn>$(NoWarn);1591</NoWarn>
-    </PropertyGroup>
-
-    <ItemGroup>
-        <ProjectReference Include="..\FS.AspNetCore.ResponseWrapper\FS.AspNetCore.ResponseWrapper.csproj" />
-    </ItemGroup>
-
-    <ItemGroup>
-        <!-- ONLY Scalar dependency -->
-        <PackageReference Include="Scalar.AspNetCore" Version="2.13.18" />
-    </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- PrivateAssets="none": Microsoft.AspNetCore.OpenApi build props must reach the app (see the OpenApi csproj). -->
+    <ProjectReference Include="../FS.AspNetCore.ResponseWrapper.OpenApi/FS.AspNetCore.ResponseWrapper.OpenApi.csproj" PrivateAssets="none" />
+    <PackageReference Include="Scalar.AspNetCore" />
+  </ItemGroup>
 
 </Project>

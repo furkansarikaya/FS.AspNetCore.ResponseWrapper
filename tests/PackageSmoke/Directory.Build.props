@@ -1,0 +1,12 @@
+<Project>
+  <!-- Stand-alone on purpose: this project consumes the packed .nupkg files the way an application does, so it must not
+       inherit the repository's build settings (Central Package Management, analyzers, project references). -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <!-- A private package folder, so a rebuilt package with the same version is never served from the global cache. -->
+    <RestorePackagesPath>$(MSBuildThisFileDirectory)obj/packages</RestorePackagesPath>
+  </PropertyGroup>
+</Project>

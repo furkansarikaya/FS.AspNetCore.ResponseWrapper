@@ -1,22 +1,18 @@
+namespace FS.AspNetCore.ResponseWrapper.Models;
+
 /// <summary>
-/// Configuration class for customizing error messages returned by the GlobalExceptionHandlingMiddleware.
+/// Configuration class for customizing error messages returned by the ResponseWrapper exception handler and error results.
 /// This class enables complete control over user-facing error messages while maintaining fallback
 /// defaults to ensure the system never returns empty or null error messages.
 /// </summary>
 /// <remarks>
 /// The error message configuration follows a hierarchical approach:
 /// 1. If a custom message is provided for a specific error type, it will be used
-/// 2. If no custom message is provided, a sensible default message will be used
-/// 3. All messages support placeholder substitution for dynamic content
+/// 2. If no custom message (or a blank one) is provided, a sensible default message will be used
 /// 
-/// This design ensures that the system is resilient and always provides meaningful
-/// error messages to users, while allowing complete customization for branding,
+/// Messages are used as they are: no placeholders are substituted. This design ensures that the system
+/// always provides meaningful error messages to users, while allowing customization for branding,
 /// localization, and user experience requirements.
-/// 
-/// The configuration also supports future enhancements such as:
-/// - Internationalization through resource managers
-/// - Context-aware messaging based on user roles or application state
-/// - A/B testing of error messages for user experience optimization
 /// </remarks>
 public class ErrorMessageConfiguration
 {
@@ -159,8 +155,8 @@ public class ErrorMessageConfiguration
     public string? BusinessRuleViolationMessage { get; set; }
 
     /// <summary>
-    /// Gets or sets the error message displayed when unexpected application errors occur.
-    /// These are typically unhandled exceptions that shouldn't normally happen in production.
+    /// Gets or sets the error message used for <see cref="System.ApplicationException"/> (500). Other unhandled
+    /// exceptions use <see cref="UnexpectedErrorMessage"/>.
     /// </summary>
     /// <value>
     /// Custom application error message, or null to use the default message.
@@ -216,6 +212,18 @@ public class ErrorMessageConfiguration
     /// </code>
     /// </example>
     public string? UnexpectedErrorMessage { get; set; }
+
+    /// <summary>Message for 408 responses. Default: "The request timed out. Please try again later."</summary>
+    public string? TimeoutErrorMessage { get; set; }
+
+    /// <summary>Message for 409 responses. Default: "The request conflicts with the current state of the resource"</summary>
+    public string? ConflictErrorMessage { get; set; }
+
+    /// <summary>Message for 429 responses. Default: "Too many requests. Please slow down and try again later."</summary>
+    public string? TooManyRequestsErrorMessage { get; set; }
+
+    /// <summary>Message for 503 responses. Default: "Service temporarily unavailable. Please try again later."</summary>
+    public string? ServiceUnavailableErrorMessage { get; set; }
 
     /// <summary>
     /// Gets the appropriate error message for validation exceptions, using custom message if provided
@@ -282,4 +290,20 @@ public class ErrorMessageConfiguration
     /// <returns>The unexpected error message to display to users</returns>
     public string GetUnexpectedErrorMessage() => 
         !string.IsNullOrWhiteSpace(UnexpectedErrorMessage) ? UnexpectedErrorMessage : "An unexpected error occurred";
+
+    /// <summary>Message for 408 responses, configured or default.</summary>
+    public string GetTimeoutErrorMessage() =>
+        !string.IsNullOrWhiteSpace(TimeoutErrorMessage) ? TimeoutErrorMessage : "The request timed out. Please try again later.";
+
+    /// <summary>Message for 409 responses, configured or default.</summary>
+    public string GetConflictErrorMessage() =>
+        !string.IsNullOrWhiteSpace(ConflictErrorMessage) ? ConflictErrorMessage : "The request conflicts with the current state of the resource";
+
+    /// <summary>Message for 429 responses, configured or default.</summary>
+    public string GetTooManyRequestsErrorMessage() =>
+        !string.IsNullOrWhiteSpace(TooManyRequestsErrorMessage) ? TooManyRequestsErrorMessage : "Too many requests. Please slow down and try again later.";
+
+    /// <summary>Message for 503 responses, configured or default.</summary>
+    public string GetServiceUnavailableErrorMessage() =>
+        !string.IsNullOrWhiteSpace(ServiceUnavailableErrorMessage) ? ServiceUnavailableErrorMessage : "Service temporarily unavailable. Please try again later.";
 }

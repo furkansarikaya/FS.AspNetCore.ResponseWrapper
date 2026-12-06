@@ -1,450 +1,217 @@
-# Pagination Support
+# Pagination
 
-Universal pagination support that works with ANY pagination library using duck typing.
-
-## Overview
-
-ResponseWrapper automatically detects and extracts pagination metadata from your paginated responses - **no interface implementation required!**
-
-### How It Works
-
-ResponseWrapper looks for these properties in your response object:
-- `Items` or `Data` - List of items
-- `Page` - Current page number
-- `PageSize` - Items per page
-- `TotalPages` - Total number of pages
-- `TotalItems` or `TotalCount` - Total number of items
-- `HasNextPage` - Whether there's a next page
-- `HasPreviousPage` - Whether there's a previous page
-
-If all required properties are found, pagination metadata is automatically extracted and separated from business data.
-
-## Supported Libraries
-
-Works with **ALL** pagination libraries:
-
-✅ Custom pagination classes
-✅ X.PagedList
-✅ PagedList
-✅ Any third-party pagination library
-✅ Your own implementation
-
-**No dependency on any specific library!**
-
-## Quick Example
-
-### Your Custom Pagination Class
+When an action returns a page, the wrapper keeps the items in `data.items` and moves the paging values to
+`metadata.pagination`:
 
 ```csharp
-public class PagedResult<T>
-{
-    public List<T> Items { get; set; } = new();
-    public int Page { get; set; }
-    public int PageSize { get; set; }
-    public int TotalPages { get; set; }
-    public int TotalItems { get; set; }
-    public bool HasNextPage { get; set; }
-    public bool HasPreviousPage { get; set; }
-}
+[HttpGet]
+public PagedResult<Product> List(int page = 1) => catalog.GetPage(page, pageSize: 2);
 ```
 
-### Controller
-
-```csharp
-[HttpGet("products")]
-public async Task<PagedResult<Product>> GetProducts(int page = 1, int pageSize = 20)
-{
-    return await _productService.GetPagedProductsAsync(page, pageSize);
-}
-```
-
-### Automatic Transformation
-
-**Before (what your service returns):**
-```json
-{
-  "items": [
-    { "id": 1, "name": "Product 1", "price": 29.99 },
-    { "id": 2, "name": "Product 2", "price": 39.99 }
-  ],
-  "page": 1,
-  "pageSize": 20,
-  "totalPages": 5,
-  "totalItems": 93,
-  "hasNextPage": true,
-  "hasPreviousPage": false
-}
-```
-
-**After (ResponseWrapper transformation):**
 ```json
 {
   "success": true,
   "data": {
-    "items": [
-      { "id": 1, "name": "Product 1", "price": 29.99 },
-      { "id": 2, "name": "Product 2", "price": 39.99 }
-    ]
+    "items": [{ "id": 1, "name": "Keyboard" }, { "id": 2, "name": "Mouse" }]
   },
   "metadata": {
-    "requestId": "550e8400-e29b-41d4-a716-446655440000",
-    "timestamp": "2025-01-15T10:45:30.123Z",
-    "executionTimeMs": 28,
+    "requestId": "0HNQJMBO1BC0J:00000001",
+    "timestamp": "2026-12-06T16:06:50.862082Z",
+    "executionTimeMs": 3,
+    "version": "1.0",
+    "correlationId": "a235cbf89b698d56cdd9448038a5c930",
+    "path": "/api/users",
+    "method": "GET",
     "pagination": {
-      "page": 1,
-      "pageSize": 20,
-      "totalPages": 5,
-      "totalItems": 93,
+      "page": 2,
+      "pageSize": 2,
+      "totalPages": 3,
+      "totalItems": 6,
       "hasNextPage": true,
-      "hasPreviousPage": false
+      "hasPreviousPage": true
     }
   }
 }
 ```
 
-**Clean separation:** Business data in `data.items`, pagination info in `metadata.pagination`!
+Only the **root** object is examined. A page nested inside another object is serialized as it is.
 
-## Real-World Examples
+## How a page is recognised
 
-### Using X.PagedList
+In this order, decided once per type:
 
-```csharp
-using X.PagedList;
+| # | The root type | `data` becomes |
+|---|---|---|
+| 1 | is registered with `options.MapPagination<TSource, TItem>(...)` | `{ items }` from the mapping |
+| 2 | implements `IPagedResult<T>` | `{ items }` |
+| 3 | implements only the non-generic `IPagedResult` | the object unchanged (metadata only) |
+| 4 | has the exact duck-typed shape (below) and `EnableDuckTypedPagination` is on | `{ items }` |
 
-[HttpGet("users")]
-public async Task<IPagedList<User>> GetUsers(int page = 1)
-{
-    var users = await _context.Users
-        .OrderBy(u => u.Name)
-        .ToPagedListAsync(page, pageSize: 25);
+Set `EnablePaginationMetadata = false` to turn page detection off: pages are serialized unchanged. Pagination set
+explicitly through `IResponseContext.Pagination` (below) is still written.
 
-    return users;
-}
-```
+`data` of a recognised page is a `CleanPagedResult<T>` (namespace `FS.AspNetCore.ResponseWrapper.Models.Paging`) whose only
+property is `Items`. You see that type only in an `AfterPagination` response transformer
+(see [The envelope](envelope.md#iresponsetransformer--replace-data-before-it-is-wrapped)).
 
-**Works automatically!** X.PagedList has all the required properties.
+### `IPagedResult<T>` and `PagedResult<T>`
 
-### Custom Implementation
-
-```csharp
-public class MyPagedData<T>
-{
-    public List<T> Data { get; set; } = new(); // Can be "Data" or "Items"
-    public int Page { get; set; }
-    public int PageSize { get; set; }
-    public int TotalPages { get; set; }
-    public int TotalCount { get; set; } // Can be "TotalCount" or "TotalItems"
-    public bool HasNextPage { get; set; }
-    public bool HasPreviousPage { get; set; }
-}
-
-[HttpGet("orders")]
-public async Task<MyPagedData<Order>> GetOrders(int page = 1)
-{
-    var totalOrders = await _context.Orders.CountAsync();
-    var pageSize = 50;
-
-    var orders = await _context.Orders
-        .Skip((page - 1) * pageSize)
-        .Take(pageSize)
-        .ToListAsync();
-
-    return new MyPagedData<Order>
-    {
-        Data = orders,
-        Page = page,
-        PageSize = pageSize,
-        TotalCount = totalOrders,
-        TotalPages = (int)Math.Ceiling(totalOrders / (double)pageSize),
-        HasNextPage = page * pageSize < totalOrders,
-        HasPreviousPage = page > 1
-    };
-}
-```
-
-### Entity Framework + Manual Pagination
+Namespace `FS.AspNetCore.ResponseWrapper.Models.Paging`.
 
 ```csharp
-public class ProductPagedResult
+public interface IPagedResult
 {
-    public List<Product> Items { get; set; } = new();
-    public int Page { get; set; }
-    public int PageSize { get; set; }
-    public int TotalPages { get; set; }
-    public int TotalItems { get; set; }
-    public bool HasNextPage { get; set; }
-    public bool HasPreviousPage { get; set; }
+    int Page { get; }
+    int PageSize { get; }
+    int TotalPages { get; }
+    long TotalItems { get; }
+    bool HasNextPage { get; }
+    bool HasPreviousPage { get; }
 }
 
-[HttpGet("products")]
-public async Task<ProductPagedResult> GetProducts(
-    int page = 1,
-    int pageSize = 20,
-    string? category = null)
+public interface IPagedResult<out T> : IPagedResult
 {
-    var query = _context.Products.AsQueryable();
-
-    // Apply filters
-    if (!string.IsNullOrEmpty(category))
-        query = query.Where(p => p.Category == category);
-
-    var totalItems = await query.CountAsync();
-    var totalPages = (int)Math.Ceiling(totalItems / (double)pageSize);
-
-    var items = await query
-        .Skip((page - 1) * pageSize)
-        .Take(pageSize)
-        .ToListAsync();
-
-    return new ProductPagedResult
-    {
-        Items = items,
-        Page = page,
-        PageSize = pageSize,
-        TotalPages = totalPages,
-        TotalItems = totalItems,
-        HasNextPage = page < totalPages,
-        HasPreviousPage = page > 1
-    };
+    IEnumerable<T> Items { get; }
 }
 ```
 
-## Property Requirements
-
-### Required Properties
-
-Your pagination class **must** have these properties:
-
-| Property | Type | Alternative Names | Description |
-|----------|------|------------------|-------------|
-| Items/Data | `List<T>` | Items, Data | The actual list of items |
-| Page | `int` | Page, PageNumber | Current page number (1-based) |
-| PageSize | `int` | PageSize, Size | Number of items per page |
-| TotalPages | `int` | TotalPages, PageCount | Total number of pages |
-| TotalItems | `int` | TotalItems, TotalCount, Count | Total number of items |
-| HasNextPage | `bool` | HasNextPage, HasNext | Whether next page exists |
-| HasPreviousPage | `bool` | HasPreviousPage, HasPrevious | Whether previous page exists |
-
-### Property Naming
-
-ResponseWrapper is flexible with property names:
+`PagedResult<T>` is a ready-made implementation:
 
 ```csharp
-// All of these work:
-public List<T> Items { get; set; }    // ✅
-public List<T> Data { get; set; }     // ✅
-
-public int TotalItems { get; set; }   // ✅
-public int TotalCount { get; set; }   // ✅
-public int Count { get; set; }        // ✅
-
-public bool HasNextPage { get; set; } // ✅
-public bool HasNext { get; set; }     // ✅
+var page = new PagedResult<Product>
+{
+    Items = products,
+    Page = 2,
+    PageSize = 20,
+    TotalItems = total,
+    TotalPages = (int)Math.Ceiling(total / 20d),
+    HasNextPage = 2 * 20 < total,
+    HasPreviousPage = true,
+};
 ```
 
-## Client-Side Pagination Handling
+Implement `IPagedResult<T>` on your own page type when you own it:
 
-### React Example
-
-```typescript
-interface PaginatedResponse<T> {
-  success: boolean;
-  data: {
-    items: T[];
-  };
-  metadata: {
-    pagination: {
-      page: number;
-      pageSize: number;
-      totalPages: number;
-      totalItems: number;
-      hasNextPage: boolean;
-      hasPreviousPage: boolean;
-    };
-  };
-}
-
-function ProductList() {
-  const [page, setPage] = useState(1);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [pagination, setPagination] = useState<PaginationMetadata | null>(null);
-
-  useEffect(() => {
-    fetch(`/api/products?page=${page}&pageSize=20`)
-      .then(res => res.json())
-      .then((data: PaginatedResponse<Product>) => {
-        setProducts(data.data.items);
-        setPagination(data.metadata.pagination);
-      });
-  }, [page]);
-
-  return (
-    <div>
-      {products.map(p => <ProductCard key={p.id} product={p} />)}
-
-      <Pagination>
-        <button
-          disabled={!pagination?.hasPreviousPage}
-          onClick={() => setPage(p => p - 1)}
-        >
-          Previous
-        </button>
-
-        <span>Page {pagination?.page} of {pagination?.totalPages}</span>
-
-        <button
-          disabled={!pagination?.hasNextPage}
-          onClick={() => setPage(p => p + 1)}
-        >
-          Next
-        </button>
-      </Pagination>
-    </div>
-  );
+```csharp
+public sealed class ResultPage<T>(IReadOnlyList<T> items, int page, int pageSize, long total) : IPagedResult<T>
+{
+    public IEnumerable<T> Items => items;
+    public int Page => page;
+    public int PageSize => pageSize;
+    public long TotalItems => total;
+    public int TotalPages => (int)Math.Ceiling(total / (double)pageSize);
+    public bool HasNextPage => page < TotalPages;
+    public bool HasPreviousPage => page > 1;
 }
 ```
 
-### Angular Example
+### `MapPagination` for types you do not own
 
-```typescript
-export class ProductListComponent implements OnInit {
-  products: Product[] = [];
-  pagination: PaginationMetadata | null = null;
-  currentPage = 1;
-
-  constructor(private productService: ProductService) {}
-
-  ngOnInit() {
-    this.loadProducts();
-  }
-
-  loadProducts() {
-    this.productService.getProducts(this.currentPage, 20)
-      .subscribe(response => {
-        this.products = response.data.items;
-        this.pagination = response.metadata.pagination;
-      });
-  }
-
-  nextPage() {
-    if (this.pagination?.hasNextPage) {
-      this.currentPage++;
-      this.loadProducts();
-    }
-  }
-
-  previousPage() {
-    if (this.pagination?.hasPreviousPage) {
-      this.currentPage--;
-      this.loadProducts();
-    }
-  }
-}
-```
-
-## Performance Considerations
-
-### Reflection Caching
-
-ResponseWrapper uses **reflection caching** for optimal performance:
-
-- ✅ First request: Analyzes pagination structure (~1-2ms overhead)
-- ✅ Subsequent requests: Uses cached structure (~0.1ms overhead)
-- ✅ Cache is per-type, not per-request
-- ✅ Minimal memory footprint
-
-### Best Practices
-
-1. **Use consistent pagination across your API**
-   ```csharp
-   // Good: Same pagination class everywhere
-   public class PagedResult<T> { ... }
-   ```
-
-2. **Return reasonable page sizes**
-   ```csharp
-   // Limit maximum page size
-   var pageSize = Math.Min(requestedPageSize, 100);
-   ```
-
-3. **Use database-level pagination**
-   ```csharp
-   // Good: Database does the pagination
-   .Skip((page - 1) * pageSize).Take(pageSize)
-
-   // Bad: Loading all data then paginating in memory
-   var allData = await _context.Users.ToListAsync();
-   var pagedData = allData.Skip(...).Take(...);
-   ```
-
-## Configuration
-
-### Enable/Disable Pagination Detection
+For a page type from another library (for example `X.PagedList`'s `IPagedList<T>` implementation, or your ORM's page
+type), register a mapping. It is matched on the exact runtime type:
 
 ```csharp
 builder.Services.AddResponseWrapper(options =>
 {
-    options.EnablePaginationMetadata = true; // Default: true
+    options.MapPagination<VendorPage<Product>, Product>(
+        items: page => page.Results,
+        pagination: page => new PaginationMetadata
+        {
+            Page = page.PageNumber,
+            PageSize = page.PageSize,
+            TotalItems = page.TotalCount,
+            TotalPages = page.PageCount,
+            HasNextPage = page.HasNext,
+            HasPreviousPage = page.PageNumber > 1,
+        });
 });
 ```
 
-### Disable for Specific Endpoint
+### Duck typing
+
+A type with no paging interface is treated as a page when its public readable properties are **exactly**:
+
+| Property | Type |
+|---|---|
+| `Items` | any `IEnumerable<T>` |
+| `Page` | `int` |
+| `PageSize` | `int` |
+| `TotalPages` | `int` |
+| `TotalItems` | `int` or `long` |
+| `HasNextPage` | `bool` |
+| `HasPreviousPage` | `bool` |
+
+Names are matched case-sensitively. A type with any other public property is not reshaped, so no property you return is
+ever dropped. If your page type has extra properties (`SortBy`, `Filters`, ...), implement `IPagedResult<T>` or register a
+`MapPagination` mapping — or keep the type as it is and let it be serialized unchanged.
+
+Set `EnableDuckTypedPagination = false` to rely on interfaces and mappings only.
+
+## Pagination without a page type
+
+Set the metadata yourself through `IResponseContext`; it takes precedence over a detected page:
 
 ```csharp
-[SkipApiResponseWrapper]
-[HttpGet("raw-products")]
-public async Task<PagedResult<Product>> GetProductsRaw()
+[HttpGet("search")]
+public IReadOnlyList<Product> Search(string q, int page, [FromServices] IResponseContext context)
 {
-    // Pagination won't be extracted - returned as-is
-    return await _service.GetPagedAsync(1, 20);
+    var (items, total) = catalog.Search(q, page, pageSize: 20);
+    context.Pagination = new PaginationMetadata
+    {
+        Page = page,
+        PageSize = 20,
+        TotalItems = total,
+        TotalPages = (int)Math.Ceiling(total / 20d),
+        HasNextPage = page * 20 < total,
+        HasPreviousPage = page > 1,
+    };
+    return items;
 }
+```
+
+Here `data` stays the list itself.
+
+## Field selection on pages
+
+With the Transformation package, `?fields=` applies to each item and the page keeps `metadata.pagination`:
+
+`GET /api/products?fields=name`
+
+```json
+{
+  "success": true,
+  "data": { "items": [{ "name": "Keyboard" }, { "name": "Mouse" }] },
+  "metadata": { "...": "...", "pagination": { "page": 1, "pageSize": 2, "totalPages": 3, "totalItems": 6, "hasNextPage": true, "hasPreviousPage": false } }
+}
+```
+
+## Reading pages in a client
+
+```ts
+interface Pagination {
+  page: number; pageSize: number; totalPages: number; totalItems: number;
+  hasNextPage: boolean; hasPreviousPage: boolean;
+}
+
+interface ApiResponse<T> {
+  success: boolean;
+  data: T | null;
+  message?: string;
+  statusCode?: string;
+  errors?: string[];
+  validationErrors?: Record<string, string[]>;
+  metadata: { requestId?: string; correlationId?: string; pagination?: Pagination; [key: string]: unknown };
+}
+
+const res: ApiResponse<{ items: Product[] }> = await (await fetch("/api/products?page=2")).json();
+const products = res.data?.items ?? [];
+const next = res.metadata.pagination?.hasNextPage;
 ```
 
 ## Troubleshooting
 
-### Pagination Not Detected
-
-**Symptom:** Pagination metadata is not extracted, returned in `data` as-is.
-
-**Solutions:**
-
-1. **Check all required properties exist:**
-   ```csharp
-   public class PagedResult<T>
-   {
-       public List<T> Items { get; set; }      // ✅ Required
-       public int Page { get; set; }           // ✅ Required
-       public int PageSize { get; set; }       // ✅ Required
-       public int TotalPages { get; set; }     // ✅ Required
-       public int TotalItems { get; set; }     // ✅ Required
-       public bool HasNextPage { get; set; }   // ✅ Required
-       public bool HasPreviousPage { get; set; } // ✅ Required
-   }
-   ```
-
-2. **Verify property types are correct:**
-   ```csharp
-   // Wrong types won't be detected:
-   public string Page { get; set; }  // ❌ Should be int
-   public int HasNextPage { get; set; } // ❌ Should be bool
-   ```
-
-3. **Check EnablePaginationMetadata is true:**
-   ```csharp
-   options.EnablePaginationMetadata = true;
-   ```
-
-### Items Not Extracted Correctly
-
-**Symptom:** `data.items` is empty or wrong.
-
-**Solution:** Ensure property is named `Items` or `Data`:
-```csharp
-public List<T> Items { get; set; } // ✅
-public List<T> Data { get; set; }  // ✅
-public List<T> Results { get; set; } // ❌ Not supported
-```
-
----
-
-[← Back to Core Features](core-features.md) | [Next: Configuration →](configuration.md)
+| Symptom | Cause |
+|---|---|
+| Paging values stay in `data` | The type has extra public properties, a property has another type (`TotalPages` as `long`), or the page is nested. Implement `IPagedResult<T>` or use `MapPagination`. |
+| `metadata.pagination` present but `data` is the whole object | The type implements only the non-generic `IPagedResult`. Implement `IPagedResult<T>`. |
+| `MapPagination` ignored | The mapping is matched on the exact runtime type, not on base types or interfaces. |

@@ -101,8 +101,9 @@ public interface IResponseTransformer
     /// Determines whether this transformer can process the specified response type.
     /// </summary>
     /// <param name="responseType">
-    /// The runtime type of the response data that will be transformed. This is the
-    /// actual type returned from the controller action, not the wrapped ApiResponse type.
+    /// The runtime type of the current data: the value the endpoint returned, the output of an earlier transformer, or
+    /// (in the <see cref="ResponseTransformerStage.AfterPagination"/> stage) a <see cref="Models.Paging.CleanPagedResult{T}"/>.
+    /// Never the wrapped ApiResponse type.
     /// </param>
     /// <returns>
     /// <c>true</c> if this transformer can process the given type; otherwise, <c>false</c>.
@@ -122,7 +123,7 @@ public interface IResponseTransformer
     /// Check for interface implementation: <c>typeof(ITransformable).IsAssignableFrom(responseType)</c>
     /// </description></item>
     /// <item><description>
-    /// Check for generic types: <c>responseType.IsGenericType && responseType.GetGenericTypeDefinition() == typeof(List&lt;&gt;)</c>
+    /// Check for generic types: <c>responseType.IsGenericType &amp;&amp; responseType.GetGenericTypeDefinition() == typeof(List&lt;&gt;)</c>
     /// </description></item>
     /// <item><description>
     /// Exclude specific types: <c>responseType != typeof(FileResult)</c>
@@ -141,9 +142,9 @@ public interface IResponseTransformer
     /// Transforms the response data according to the transformer's logic.
     /// </summary>
     /// <param name="data">
-    /// The original response data returned from the controller action. This can be any
-    /// object type (DTO, entity, collection, primitive, etc.). The transformer should
-    /// handle null values gracefully.
+    /// The current response data (see <see cref="CanTransform"/>). This can be any
+    /// object type (DTO, entity, collection, primitive, etc.); it is never <c>null</c>: transformers do not run for a
+    /// <c>null</c> value.
     /// </param>
     /// <param name="context">
     /// The HTTP context for the current request. Use this to:
@@ -161,8 +162,8 @@ public interface IResponseTransformer
     /// <item><description>The same instance if no transformation is needed</description></item>
     /// <item><description>A modified copy of the original data</description></item>
     /// <item><description>A completely different object or structure</description></item>
-    /// <item><description>null if the transformation results in no data</description></item>
     /// </list>
+    /// Never <c>null</c>: the next transformer receives the result.
     /// The returned object will be serialized and included in ApiResponse.Data.
     /// </returns>
     /// <remarks>
@@ -173,7 +174,7 @@ public interface IResponseTransformer
     /// This is more efficient than creating a copy.
     /// </description></item>
     /// <item><description>
-    /// Handle null input gracefully. Return null or throw a descriptive exception.
+    /// Return a value for every input; to drop the data, return an empty object or collection.
     /// </description></item>
     /// <item><description>
     /// Preserve the semantic meaning of the data. Don't transform in ways that would
@@ -194,7 +195,7 @@ public interface IResponseTransformer
     /// <list type="bullet">
     /// <item><description>Throw an exception (will result in error response to client)</description></item>
     /// <item><description>Return the original data (graceful degradation)</description></item>
-    /// <item><description>Return null or empty structure (fail-safe)</description></item>
+    /// <item><description>Return an empty structure (fail-safe)</description></item>
     /// <item><description>Log the error and return a partial transformation</description></item>
     /// </list>
     ///
@@ -206,4 +207,39 @@ public interface IResponseTransformer
     /// </para>
     /// </remarks>
     object Transform(object data, HttpContext context);
+
+    /// <summary>
+    /// Transforms <paramref name="data"/> knowing the type it is serialized as. ResponseWrapper calls this overload; the
+    /// default implementation calls <see cref="Transform(object, HttpContext)"/>.
+    /// </summary>
+    /// <param name="data">The data to transform.</param>
+    /// <param name="dataType">
+    /// The type <paramref name="data"/> is written as: its declared type when that type has a polymorphic JSON contract
+    /// (so a type discriminator such as <c>$type</c> is written), otherwise its runtime type. A transformer that
+    /// serializes the data itself should use this type rather than <c>data.GetType()</c>.
+    /// </param>
+    /// <param name="context">The current request.</param>
+    /// <returns>The transformed data.</returns>
+    object Transform(object data, Type dataType, HttpContext context) => Transform(data, context);
+
+    /// <summary>
+    /// When the transformer runs. <see cref="ResponseTransformerStage.BeforePagination"/> (default) sees the value the
+    /// endpoint returned; <see cref="ResponseTransformerStage.AfterPagination"/> sees a page as its
+    /// <see cref="Models.Paging.CleanPagedResult{T}"/> (the future <c>data</c>), after <c>metadata.pagination</c> was taken.
+    /// </summary>
+    ResponseTransformerStage Stage => ResponseTransformerStage.BeforePagination;
+}
+
+/// <summary>When an <see cref="IResponseTransformer"/> runs relative to pagination resolution.</summary>
+public enum ResponseTransformerStage
+{
+    /// <summary>Before pagination resolution: the transformer sees the endpoint's value and may produce a page.</summary>
+    BeforePagination = 0,
+
+    /// <summary>
+    /// After pagination resolution: a page arrives as <see cref="Models.Paging.CleanPagedResult{T}"/>; other values arrive
+    /// as returned (after the <see cref="BeforePagination"/> transformers). Use it to reshape what becomes <c>data</c>
+    /// without breaking <c>metadata.pagination</c>.
+    /// </summary>
+    AfterPagination = 1,
 }

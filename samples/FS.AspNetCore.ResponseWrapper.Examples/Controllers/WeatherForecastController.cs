@@ -1,90 +1,77 @@
+using FS.AspNetCore.ResponseWrapper.Errors;
 using FS.AspNetCore.ResponseWrapper.Exceptions;
+using FS.AspNetCore.ResponseWrapper.Models.Paging;
 using Microsoft.AspNetCore.Mvc;
-using TimeoutException = System.TimeoutException;
 
 namespace FS.AspNetCore.ResponseWrapper.Examples.Controllers;
 
 [ApiController]
 [Route("[controller]")]
-public class WeatherForecastController(ILogger<WeatherForecastController> logger) : ControllerBase
+public class WeatherForecastController : ControllerBase
 {
-    private static readonly string[] Summaries = new[]
+    private static readonly string[] Summaries =
+    [
+        "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching",
+    ];
+
+    /// <summary>
+    /// A plain object: wrapped as <c>data</c>. Its <c>IHasMessage</c>, <c>IHasStatusCode</c> and <c>IHasMetadata</c>
+    /// values are copied to the envelope.
+    /// </summary>
+    [HttpGet]
+    public ActionResult<WeatherForecastResponse> Get() => new WeatherForecastResponse
     {
-        "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
+        Items = [.. Enumerable.Range(1, 5).Select(Create)],
+        StatusCode = "FORECAST_READY",
+        Message = "Five-day forecast",
+        Metadata = new Dictionary<string, object> { ["source"] = "sample", ["days"] = 5 },
     };
 
-    private readonly ILogger<WeatherForecastController> _logger = logger;
-
-    [HttpGet(Name = "GetWeatherForecast")]
-    public IActionResult Get(int i)
+    /// <summary>A page: <c>data</c> becomes <c>{ items }</c>, the paging values go to <c>metadata.pagination</c>.</summary>
+    [HttpGet("paged")]
+    public ActionResult<PagedResult<WeatherForecast>> Paged(int page = 1, int pageSize = 3)
     {
-        switch (i)
+        page = Math.Max(page, 1);
+        pageSize = Math.Clamp(pageSize, 1, 7);
+        const int total = 7;
+        var totalPages = (total + pageSize - 1) / pageSize;
+        return new PagedResult<WeatherForecast>
         {
-            case 1:
-                throw new Exception("Test exception");
-            case 2:
-                throw new ApplicationException("Test ApplicationException");
-            case 3:
-                throw new UnauthorizedAccessException("Test UnauthorizedAccessException");
-            case 4:
-                throw new TimeoutException("Test TimeoutException");
-            case 5:
-                throw new NotSupportedException("Test NotSupportedException");
-            case 6:
-                throw new ArgumentException("Test ArgumentException");
-            case 7:
-                throw new InvalidOperationException("Test InvalidOperationException");
-            case 8:
-                throw new NullReferenceException("Test NullReferenceException");
-            case 9:
-                throw new KeyNotFoundException("Test KeyNotFoundException");
-            case 10:
-                throw new IndexOutOfRangeException("Test IndexOutOfRangeException");
-            case 11:
-                throw new FormatException("Test FormatException");
-            case 12:
-                throw new OverflowException("Test OverflowException");
-            case 13:
-                throw new DivideByZeroException("Test DivideByZeroException");
-            case 14:
-                throw new StackOverflowException("Test StackOverflowException");
-            case 15:
-                throw new OutOfMemoryException("Test OutOfMemoryException");
-            case 16:
-                throw new InvalidOperationException("Test InvalidOperationException");
-            case 17:
-                throw new BusinessException("Test BusinessException", "Business");
-            case 18:
-                throw new NotFoundException("Test NotFoundException", "NotFoundException");
-            case 19:
-                throw new NotFoundException(nameof(Get), 19);
-            case 20:
-                throw new BusinessRuleValidationException("Test BusinessRuleValidationException", "BusinessRule");
-            default:
-            {
-                var items = Enumerable.Range(1, 5).Select(index => new WeatherForecast
-                    {
-                        Date = DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-                        TemperatureC = Random.Shared.Next(-20, 55),
-                        Summary = Summaries[Random.Shared.Next(Summaries.Length)]
-                    })
-                    .ToList();
-                WeatherForecastResponse response = new()
-                {
-                    Items = items,
-                    StatusCode = "Success",
-                    Message = "Success message",
-                    Metadata = new Dictionary<string, object>
-                    {
-                        { "verificationType", "2fa" },
-                        { "canResend", true },
-                        { "resendCooldown", 30 },
-                        { "attemptsRemaining", 3 },
-                        { "expiresIn", 300 }
-                    }
-                };
-                return Ok(response);
-            }
-        }
+            Items = [.. Enumerable.Range(1, total).Skip((page - 1) * pageSize).Take(pageSize).Select(Create)],
+            Page = page,
+            PageSize = pageSize,
+            TotalItems = total,
+            TotalPages = totalPages,
+            HasNextPage = page < totalPages,
+            HasPreviousPage = page > 1,
+        };
     }
+
+    /// <summary>An expected outcome as a <see cref="Result{T}"/>: success → envelope, failure → error with its status.</summary>
+    [HttpGet("{day:int}")]
+    public Result<WeatherForecast> GetDay(int day) =>
+        day is >= 1 and <= 7
+            ? Result<WeatherForecast>.Success(Create(day)).WithMessage("Forecast found")
+            : Error.NotFound($"No forecast for day {day}", "FORECAST_NOT_FOUND");
+
+    /// <summary>Exceptions for unexpected states, each turned into an error response by the exception handler.</summary>
+    [HttpGet("errors/{kind}")]
+    public IActionResult Fail(string kind) => kind switch
+    {
+        "not-found" => throw new NotFoundException("Forecast", 42),
+        "business" => throw new BusinessException("Forecasts for past dates cannot be changed", "PAST_DATE"),
+        "validation" => throw new ValidationException(new Dictionary<string, string[]>
+        {
+            ["day"] = ["Day must be between 1 and 7."],
+        }),
+        "rule" => throw new BusinessRuleValidationException("Only seven days can be forecast", "FORECAST_RANGE"),
+        _ => throw new InvalidOperationException("Internal details never reach the client"),
+    };
+
+    private static WeatherForecast Create(int day) => new()
+    {
+        Date = DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(day)),
+        TemperatureC = -5 + (day * 4),
+        Summary = Summaries[day % Summaries.Length],
+    };
 }

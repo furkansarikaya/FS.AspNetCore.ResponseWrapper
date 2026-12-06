@@ -27,22 +27,23 @@ public class ResponseMetadata
     /// and provides a reference point for debugging and support scenarios.
     /// </summary>
     /// <value>
-    /// A unique string identifier for the request, typically a GUID. This value remains
-    /// consistent across all components involved in processing the request.
+    /// The request's <c>HttpContext.TraceIdentifier</c>. Success and error envelopes of the same request carry the
+    /// same value.
     /// </value>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RequestId { get; set; }
     
     /// <summary>
-    /// Gets or sets the timestamp when the response was generated.
+    /// Gets or sets the time ResponseWrapper started tracking the request (the same value on every envelope of the
+    /// request), read from the registered <c>TimeProvider</c>.
     /// This timestamp provides timing context for the response and enables time-based
     /// analysis of API usage patterns and performance characteristics.
     /// </summary>
     /// <value>
-    /// The UTC timestamp when the response was created. Using UTC ensures consistency
+    /// The UTC timestamp, fixed once per request. Using UTC ensures consistency
     /// across different time zones and simplifies time-based analysis and correlation.
     /// </value>
-    public DateTime Timestamp { get; set; } = DateTime.UtcNow;
+    public DateTime Timestamp { get; set; }
     
     /// <summary>
     /// Gets or sets the total time spent processing the request, measured in milliseconds.
@@ -50,20 +51,21 @@ public class ResponseMetadata
     /// slow operations that may require optimization attention.
     /// </summary>
     /// <value>
-    /// The execution time in milliseconds from request start to response completion.
-    /// This includes all processing time but excludes network transmission time.
+    /// Milliseconds from the moment ResponseWrapper started tracking the request (its MVC filter, endpoint filter or
+    /// the exception path) until the envelope was built; serialization and network time are not included. Omitted
+    /// when <c>EnableExecutionTimeTracking</c> is off.
     /// </value>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? ExecutionTimeMs { get; set; }
     
     /// <summary>
-    /// Gets or sets the API version information for this endpoint.
-    /// Version information supports API evolution management and enables clients
-    /// to understand which API version they are interacting with.
+    /// Gets or sets the API version the client asked for: the <c>X-API-Version</c> request header, else the
+    /// <c>version</c> query parameter, else <c>ResponseWrapperOptions.DefaultApiVersion</c>. Nothing about the endpoint
+    /// is read.
     /// </summary>
     /// <value>
-    /// A string representing the API version, typically in semantic versioning format.
-    /// This information helps with API lifecycle management and client compatibility.
+    /// The requested version (1–64 characters of letters, digits and <c>-_.:/+=</c>; other values fall back to the
+    /// default).
     /// </value>
     public string Version { get; set; } = "1.0";
     
