@@ -85,44 +85,44 @@ public sealed class UsersController : ControllerBase
 public sealed class ErrorsController : ControllerBase
 {
     [HttpGet("not-found")]
-    public UserDto NotFound() => throw new NotFoundException("User", 42);
+    public UserDto ThrowNotFound() => throw new NotFoundException("User", 42);
 
     [HttpGet("validation")]
-    public UserDto Validation() => throw new ValidationException(
-        [new FluentValidation.Results.ValidationFailure("Email", "Email is required")]);
+    public UserDto ThrowValidation() => throw new ValidationException(
+        [new KeyValuePair<string, string>("Email", "Email is required")]);
 
     [HttpGet("conflict")]
-    public UserDto Conflict() => throw new ConflictException("Email already taken");
+    public UserDto ThrowConflict() => throw new ConflictException("Email already taken");
 
     [HttpGet("unauthorized")]
-    public UserDto Unauthorized() => throw new UnauthorizedException("Token expired");
+    public UserDto ThrowUnauthorized() => throw new UnauthorizedException("Token expired");
 
     [HttpGet("forbidden")]
-    public UserDto Forbidden() => throw new ForbiddenAccessException("No access");
+    public UserDto ThrowForbidden() => throw new ForbiddenAccessException("No access");
 
     [HttpGet("bad-request")]
-    public UserDto BadRequest() => throw new BadRequestException("Bad input");
+    public UserDto ThrowBadRequest() => throw new BadRequestException("Bad input");
 
     [HttpGet("business")]
-    public UserDto Business() => throw new BusinessException("Insufficient funds", "INSUFFICIENT_FUNDS");
+    public UserDto ThrowBusiness() => throw new BusinessException("Insufficient funds", "INSUFFICIENT_FUNDS");
 
     [HttpGet("timeout")]
-    public UserDto Timeout() => throw new Exceptions.TimeoutException("Upstream timed out");
+    public UserDto ThrowTimeout() => throw new Exceptions.TimeoutException("Upstream timed out");
 
     [HttpGet("too-many")]
-    public UserDto TooMany() => throw new TooManyRequestsException("Slow down");
+    public UserDto ThrowTooMany() => throw new TooManyRequestsException("Slow down");
 
     [HttpGet("unavailable")]
-    public UserDto Unavailable() => throw new ServiceUnavailableException("Maintenance");
+    public UserDto ThrowUnavailable() => throw new ServiceUnavailableException("Maintenance");
 
     [HttpGet("custom-status")]
-    public UserDto CustomStatus() => throw new CustomHttpStatusException("Gone for good", 410, "RESOURCE_GONE");
+    public UserDto ThrowCustomStatus() => throw new CustomHttpStatusException("Gone for good", 410, "RESOURCE_GONE");
 
     [HttpGet("unhandled")]
-    public UserDto Unhandled() => throw new InvalidOperationException("connection string leaked: Server=db;Password=secret");
+    public UserDto ThrowUnhandled() => throw new InvalidOperationException("connection string leaked: Server=db;Password=secret");
 
     [HttpGet("error-code-in-data")]
-    public UserDto ErrorCodeInData()
+    public UserDto ThrowErrorCodeInData()
     {
         var ex = new InvalidOperationException("boom");
         ex.Data["ErrorCode"] = "CUSTOM_CODE";

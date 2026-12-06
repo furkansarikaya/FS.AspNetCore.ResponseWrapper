@@ -1,5 +1,4 @@
 using FS.AspNetCore.ResponseWrapper.Exceptions;
-using FluentValidation.Results;
 
 namespace FS.AspNetCore.ResponseWrapper.Tests.Exceptions;
 
@@ -59,14 +58,34 @@ public sealed class ExceptionTests
     {
         var exception = new ValidationException(
         [
-            new ValidationFailure("Email", "required"),
-            new ValidationFailure("Email", "invalid"),
-            new ValidationFailure("Name", "too long"),
+            new KeyValuePair<string, string>("Email", "required"),
+            new KeyValuePair<string, string>("Email", "invalid"),
+            new KeyValuePair<string, string>("Name", "too long"),
         ]);
 
         exception.Errors["Email"].ShouldBe(["required", "invalid"]);
         exception.Errors["Name"].ShouldBe(["too long"]);
         exception.Code.ShouldBe("VALIDATION_ERROR");
+    }
+
+    [Fact]
+    public void ValidationException_FromDictionary_KeepsErrorsAndCustomMessage()
+    {
+        var errors = new Dictionary<string, string[]> { ["Email"] = ["required"] };
+
+        var exception = new ValidationException(errors, "Check the form");
+
+        exception.Errors.ShouldBeSameAs(errors);
+        exception.Message.ShouldBe("Check the form");
+        exception.Code.ShouldBe("VALIDATION_ERROR");
+    }
+
+    [Fact]
+    public void ValidationException_FromDictionaryWithoutMessage_UsesDefaultMessage()
+    {
+        var exception = new ValidationException(new Dictionary<string, string[]>());
+
+        exception.Message.ShouldBe("One or more validation errors occurred.");
     }
 
     [Fact]

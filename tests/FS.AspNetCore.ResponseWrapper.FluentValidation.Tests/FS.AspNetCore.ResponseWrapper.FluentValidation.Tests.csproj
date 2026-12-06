@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/FS.AspNetCore.ResponseWrapper.FluentValidation/FS.AspNetCore.ResponseWrapper.FluentValidation.csproj" />
+  </ItemGroup>
+
+</Project>

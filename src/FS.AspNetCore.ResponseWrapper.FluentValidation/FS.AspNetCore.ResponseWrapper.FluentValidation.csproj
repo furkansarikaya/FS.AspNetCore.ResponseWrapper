@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>FluentValidation integration for FS.AspNetCore.ResponseWrapper. Converts FluentValidation failures into ResponseWrapper validation errors with per-field messages.</Description>
+    <PackageTags>aspnetcore;response-wrapper;fluentvalidation;validation</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="FluentValidation" />
+    <ProjectReference Include="../FS.AspNetCore.ResponseWrapper/FS.AspNetCore.ResponseWrapper.csproj" />
+  </ItemGroup>
+
+</Project>

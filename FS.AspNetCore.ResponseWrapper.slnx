@@ -7,6 +7,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/FS.AspNetCore.ResponseWrapper.Caching/FS.AspNetCore.ResponseWrapper.Caching.csproj" />
+    <Project Path="src/FS.AspNetCore.ResponseWrapper.FluentValidation/FS.AspNetCore.ResponseWrapper.FluentValidation.csproj" />
     <Project Path="src/FS.AspNetCore.ResponseWrapper.Extensions/FS.AspNetCore.ResponseWrapper.Extensions.csproj" />
     <Project Path="src/FS.AspNetCore.ResponseWrapper.OpenApi.NSwag/FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.csproj" />
     <Project Path="src/FS.AspNetCore.ResponseWrapper.OpenApi.Scalar/FS.AspNetCore.ResponseWrapper.OpenApi.Scalar.csproj" />
@@ -16,6 +17,7 @@
     <Project Path="src/FS.AspNetCore.ResponseWrapper/FS.AspNetCore.ResponseWrapper.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/FS.AspNetCore.ResponseWrapper.FluentValidation.Tests/FS.AspNetCore.ResponseWrapper.FluentValidation.Tests.csproj" />
     <Project Path="tests/FS.AspNetCore.ResponseWrapper.IntegrationTests/FS.AspNetCore.ResponseWrapper.IntegrationTests.csproj" />
     <Project Path="tests/FS.AspNetCore.ResponseWrapper.Tests/FS.AspNetCore.ResponseWrapper.Tests.csproj" />
   </Folder>

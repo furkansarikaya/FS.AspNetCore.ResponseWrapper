@@ -20,18 +20,32 @@ public class ValidationException : ApplicationExceptionBase
     /// </summary>
     public IReadOnlyDictionary<string, string[]> Errors { get; }
 
+    private const string DefaultMessage = "One or more validation errors occurred.";
+
     /// <summary>
-    /// Initializes a new instance of the ValidationException class with validation failures from FluentValidation.
-    /// The constructor automatically processes the validation failures and organizes them into a structured
-    /// format optimized for API response generation and client-side error handling.
+    /// Initializes a new instance with validation errors grouped by property name.
     /// </summary>
-    /// <param name="failures">A collection of ValidationFailure objects from FluentValidation.</param>
-    public ValidationException(IEnumerable<FluentValidation.Results.ValidationFailure> failures)
-        : base("One or more validation errors occurred.", "VALIDATION_ERROR")
+    /// <param name="errors">Error messages keyed by property name.</param>
+    /// <param name="message">Optional summary message; defaults to a generic validation message.</param>
+    public ValidationException(IReadOnlyDictionary<string, string[]> errors, string? message = null)
+        : base(message ?? DefaultMessage, "VALIDATION_ERROR")
     {
+        ArgumentNullException.ThrowIfNull(errors);
+        Errors = errors;
+    }
+
+    /// <summary>
+    /// Initializes a new instance from individual property/message failures, grouping them by property name.
+    /// Integrations (for example FS.AspNetCore.ResponseWrapper.FluentValidation) convert their failures to this shape.
+    /// </summary>
+    /// <param name="failures">Pairs of property name and error message.</param>
+    public ValidationException(IEnumerable<KeyValuePair<string, string>> failures)
+        : base(DefaultMessage, "VALIDATION_ERROR")
+    {
+        ArgumentNullException.ThrowIfNull(failures);
         Errors = failures
-            .GroupBy(e => e.PropertyName, e => e.ErrorMessage)
-            .ToDictionary(failureGroup => failureGroup.Key, failureGroup => failureGroup.ToArray());
+            .GroupBy(f => f.Key, f => f.Value, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -40,7 +54,7 @@ public class ValidationException : ApplicationExceptionBase
     /// <param name="message">The custom validation error message.</param>
     public ValidationException(string message) : base(message, "VALIDATION_ERROR")
     {
-        Errors = new Dictionary<string, string[]>();
+        Errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -50,6 +64,6 @@ public class ValidationException : ApplicationExceptionBase
     /// <param name="code">The specific validation error code.</param>
     public ValidationException(string message, string code) : base(message, code)
     {
-        Errors = new Dictionary<string, string[]>();
+        Errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
     }
 }
