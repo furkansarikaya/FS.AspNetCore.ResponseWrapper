@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="Code Coverage">
+        <Configuration>
+          <CodeCoverage>
+            <ModulePaths>
+              <!-- Only shipped package assemblies that have a test project are measured.
+                   Each remaining add-on package joins the gate (add its ModulePath here and its folder to
+                   SOURCE_ROOTS in tests/coverage_report.py) when its test project lands. -->
+              <Include>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.dll$</ModulePath>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.FluentValidation\.dll$</ModulePath>
+              </Include>
+              <Exclude>
+                <ModulePath>.*\.Tests\.dll$</ModulePath>
+                <ModulePath>.*\.IntegrationTests\.dll$</ModulePath>
+                <ModulePath>.*\.Benchmarks\.dll$</ModulePath>
+                <ModulePath>.*\.Examples\.dll$</ModulePath>
+              </Exclude>
+            </ModulePaths>
+            <Attributes>
+              <Exclude>
+                <Attribute>^System\.Diagnostics\.CodeAnalysis\.ExcludeFromCodeCoverageAttribute$</Attribute>
+              </Exclude>
+            </Attributes>
+          </CodeCoverage>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

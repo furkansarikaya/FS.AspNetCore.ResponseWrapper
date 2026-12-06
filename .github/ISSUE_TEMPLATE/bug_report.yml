@@ -1,0 +1,67 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Security problems must not be reported here** — see [SECURITY.md](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/SECURITY.md).
+  - type: dropdown
+    id: package
+    attributes:
+      label: Package
+      options:
+        - FS.AspNetCore.ResponseWrapper
+        - FS.AspNetCore.ResponseWrapper.FluentValidation
+        - FS.AspNetCore.ResponseWrapper.Caching
+        - FS.AspNetCore.ResponseWrapper.Extensions
+        - FS.AspNetCore.ResponseWrapper.Transformation
+        - FS.AspNetCore.ResponseWrapper.OpenTelemetry
+        - FS.AspNetCore.ResponseWrapper.OpenApi.NSwag
+        - FS.AspNetCore.ResponseWrapper.OpenApi.Scalar
+        - FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Package version
+      placeholder: "11.0.0"
+    validations:
+      required: true
+  - type: input
+    id: dotnet
+    attributes:
+      label: .NET version
+      description: Output of `dotnet --version`.
+      placeholder: "11.0.100"
+    validations:
+      required: true
+  - type: dropdown
+    id: hosting
+    attributes:
+      label: Hosting model
+      options:
+        - MVC controllers
+        - Minimal APIs
+        - Both
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead? Include the serialized JSON response and the full exception and stack trace if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: The smallest code (registration, options, endpoint or controller action) that shows the problem.
+      render: csharp
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else?
+      description: Other libraries involved (serializers, middleware order), how often it happens.
