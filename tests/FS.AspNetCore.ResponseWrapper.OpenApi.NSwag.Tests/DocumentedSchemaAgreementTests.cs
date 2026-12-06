@@ -8,14 +8,8 @@ namespace FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Tests;
 /// <inheritdoc />
 public sealed class DocumentedSchemaAgreementTests : DocumentedSchemaAgreementTestsBase
 {
-    protected override async Task<IAgreementHost> StartAsync(bool problemDetails) =>
-        new Host(await NSwagTestApp.StartAsync(o =>
-        {
-            if (problemDetails)
-            {
-                o.ErrorFormat = ErrorResponseFormat.ProblemDetails;
-            }
-        }));
+    protected override async Task<IAgreementHost> StartAsync(Action<ResponseWrapperOptions> configure) =>
+        new Host(await NSwagTestApp.StartAsync(configure));
 
     private sealed class Host(NSwagTestApp app) : IAgreementHost
     {

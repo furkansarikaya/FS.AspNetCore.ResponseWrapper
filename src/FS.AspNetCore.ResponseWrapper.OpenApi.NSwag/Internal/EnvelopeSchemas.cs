@@ -20,6 +20,7 @@ internal sealed class EnvelopeSchemas(OpenApiDocument document, JsonSchemaResolv
     public const string EnvelopePrefix = "ApiResponseOf";
 
     private static readonly ConditionalWeakTable<OpenApiDocument, Dictionary<string, JsonSchema>> Owned = [];
+    private static readonly ConditionalWeakTable<OpenApiDocument, HashSet<JsonSchema>> Rewritten = [];
 
     /// <summary>The shared <c>ApiErrorResponse</c> component.</summary>
     public JsonSchema Error() => Component(ErrorName, () =>
@@ -108,6 +109,43 @@ internal sealed class EnvelopeSchemas(OpenApiDocument document, JsonSchemaResolv
         data.Enumeration.Add(null);
         return data;
     });
+
+    /// <summary>The success envelope of an <c>IResult</c>, which declares no value type: <c>data</c> is any value.</summary>
+    public JsonSchema SuccessWithAnyData() =>
+        SuccessComponent("Object", () => new JsonSchemaProperty { Description = EnvelopeTexts.AnyData });
+
+    /// <summary>
+    /// The envelope of an application's own type derived from <c>ApiResponse&lt;T&gt;</c> that adds the members
+    /// <paramref name="own"/>: the type's component (<paramref name="generated"/>), rewritten in place to <c>allOf</c>
+    /// the envelope and those members (described as the generator describes them). <paramref name="envelope"/> when the
+    /// type adds nothing.
+    /// </summary>
+    public JsonSchema Derived(JsonSchema generated, JsonSchema envelope, IReadOnlyList<string> own)
+    {
+        if (own.Count == 0)
+        {
+            return envelope;
+        }
+
+        if (Rewritten.GetValue(document, _ => []).Add(generated))
+        {
+            var members = new JsonSchema { Type = JsonObjectType.Object };
+            var properties = generated.ActualProperties.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+            generated.Properties.Clear();
+            generated.AllOf.Clear();
+            generated.Type = JsonObjectType.None;
+            generated.AllowAdditionalProperties = true;
+            foreach (var member in own.Where(properties.ContainsKey))
+            {
+                members.Properties[member] = properties[member];
+            }
+
+            generated.AllOf.Add(ReferenceTo(envelope));
+            generated.AllOf.Add(members);
+        }
+
+        return generated;
+    }
 
     private JsonSchema SuccessComponent(string dataName, Func<JsonSchemaProperty> data) => Component(EnvelopePrefix + dataName, () =>
     {

@@ -222,6 +222,15 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
     validation failures write `errors` as an array; it is now `oneOf` `HttpValidationProblemDetails` / `ProblemDetails`.
     An error response declared with its own body type keeps the generator's schema, because the runtime writes that
     body unchanged in this format.
+  - a type derived from `ApiResponse<T>` with members of its own (`class TaggedEnvelope : ApiResponse<UserDto> { Tag }`)
+    was documented as `ApiResponseOf{T}` without those members; it is now its own component, `allOf` of
+    `ApiResponseOf{T}` and the added members;
+  - an MVC action or minimal endpoint returning plain `IResult` documented its `200` without a body; the runtime wraps
+    the value, so it is now `ApiResponseOfObject` (`data` is any value). `Ok<T>`, `Created<T>`, `Results<...>` and
+    `NoContent` returned by `[ApiController]` actions are covered by the runtime-agreement tests;
+  - `Result.Success()` (non-generic) whose success is not wrapped (`WrapSuccessResponses = false`,
+    `.SkipResponseWrapper()`, an excluded path) was documented as `200`; the runtime answers `204` without a body, and
+    the document now says `204`.
 - OpenAPI: NSwag named the envelope of a `byte[]` `ApiResponseOfByteOf`; it is `ApiResponseOfListOfByte`, as in the other
   two packages.
 - OpenAPI, Scalar: the Microsoft.AspNetCore.OpenApi XML-comment source generator compiled unused types into both

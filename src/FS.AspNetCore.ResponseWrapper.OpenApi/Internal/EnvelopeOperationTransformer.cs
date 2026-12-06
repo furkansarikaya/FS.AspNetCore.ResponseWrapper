@@ -1,12 +1,10 @@
 using System.Globalization;
-using System.Reflection;
 using System.Text.Json;
 using FS.AspNetCore.ResponseWrapper.Endpoints;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
-using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -38,7 +36,19 @@ internal sealed class EnvelopeOperationTransformer : IOpenApiOperationTransforme
     {
         var services = context.ApplicationServices;
         var wrapper = services.GetRequiredService<IOptions<ResponseWrapperOptions>>().Value;
-        if (operation.Responses is null || context.Document is null || !IsWrapped(context.Description, wrapper))
+        if (operation.Responses is null || context.Document is null)
+        {
+            return;
+        }
+
+        var wrapped = IsWrapped(context.Description, wrapper);
+        var returnType = ResponseBodies.ReturnType(context.Description.ActionDescriptor);
+        if (returnType == typeof(Errors.Result) && (!wrapped || !wrapper.WrapSuccessResponses))
+        {
+            DocumentNoContent(operation.Responses);
+        }
+
+        if (!wrapped)
         {
             return;
         }
@@ -62,12 +72,20 @@ internal sealed class EnvelopeOperationTransformer : IOpenApiOperationTransforme
 
             if (status is >= 200 and < 300 && wrapper.WrapSuccessResponses)
             {
-                if (status != StatusCodes.Status204NoContent && response.Content is not { Count: > 0 } && ReturnsValuelessResult(context.Description))
+                if (status != StatusCodes.Status204NoContent && response.Content is not { Count: > 0 } && returnType == typeof(Errors.Result))
                 {
                     // Result.Success() is written as an envelope with null data; the generator sees no body at all.
                     response.Content = new Dictionary<string, IOpenApiMediaType>(StringComparer.Ordinal)
                     {
                         [Json] = new OpenApiMediaType { Schema = scope.Components.SuccessEnvelope("Void", DocumentComponents.NoData()) },
+                    };
+                }
+                else if (status == StatusCodes.Status200OK && response.Content is not { Count: > 0 } && returnType == typeof(IResult))
+                {
+                    // An IResult declares no value type: a value it carries is written as envelope data of any type.
+                    response.Content = new Dictionary<string, IOpenApiMediaType>(StringComparer.Ordinal)
+                    {
+                        [Json] = new OpenApiMediaType { Schema = scope.Components.SuccessEnvelope("Object", DocumentComponents.AnyData()) },
                     };
                 }
                 else
@@ -116,37 +134,17 @@ internal sealed class EnvelopeOperationTransformer : IOpenApiOperationTransforme
         return !ResponseWrapperEndpoints.IsExcludedPath(path, options);
     }
 
-    /// <summary>Whether the endpoint returns the non-generic <see cref="Errors.Result"/> (directly, or as a task of it).</summary>
-    private static bool ReturnsValuelessResult(ApiDescription description)
+    /// <summary>
+    /// A <c>Result.Success()</c> that is not wrapped (<c>WrapSuccessResponses = false</c>, an endpoint the wrapper skips)
+    /// has no body: the runtime answers 204, where the generator documented 200.
+    /// </summary>
+    private static void DocumentNoContent(OpenApiResponses responses)
     {
-        var method = description.ActionDescriptor is ControllerActionDescriptor controller
-            ? controller.MethodInfo
-            : description.ActionDescriptor.EndpointMetadata?.OfType<MethodInfo>().FirstOrDefault();
-        var type = method?.ReturnType;
-        if (type is { IsGenericType: true } && type.GetGenericTypeDefinition() is var definition
-            && (definition == typeof(Task<>) || definition == typeof(ValueTask<>)))
+        if (responses.Remove("200") && !responses.ContainsKey("204"))
         {
-            type = type.GetGenericArguments()[0];
+            responses["204"] = new OpenApiResponse { Description = EnvelopeTexts.NoContent };
         }
-
-        return type == typeof(Errors.Result);
     }
-
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, Type?> EnvelopeData = new();
-
-    /// <summary>The <c>T</c> of <c>ApiResponse&lt;T&gt;</c> when <paramref name="type"/> is, or derives from, it; otherwise <see langword="null"/>.</summary>
-    private static Type? EnvelopeDataOf(Type type) => EnvelopeData.GetOrAdd(type, static t =>
-    {
-        for (var current = t; current is not null; current = current.BaseType)
-        {
-            if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(ApiResponse<>))
-            {
-                return current.GetGenericArguments()[0];
-            }
-        }
-
-        return null;
-    });
 
     private static async Task WrapSuccessAsync(OpenApiResponse response, int status, Scope scope)
     {
@@ -160,14 +158,16 @@ internal sealed class EnvelopeOperationTransformer : IOpenApiOperationTransforme
         var declared = content.TryGetValue(Json, out var json) ? json : content.Values.First();
         IOpenApiSchema data;
         string name;
+        Type? ownEnvelope = null;
         if (ResponseWrapperEndpoints.GetPageItemType(type, scope.Wrapper) is { } itemType)
         {
             data = scope.Components.PageData(await scope.SchemaForAsync(itemType));
             name = "PageOf" + scope.SchemaName(itemType);
         }
-        else if (EnvelopeDataOf(type) is { } envelopeData)
+        else if (ResponseBodies.EnvelopeDataOf(type) is { } envelopeData)
         {
             // An action that already returns the envelope (or a type derived from it) is written as-is: document its data like any other T.
+            ownEnvelope = type;
             type = envelopeData;
             data = await scope.SchemaForAsync(type);
             name = scope.SchemaName(type, data);
@@ -182,7 +182,12 @@ internal sealed class EnvelopeOperationTransformer : IOpenApiOperationTransforme
             return;
         }
 
-        var envelope = scope.Components.SuccessEnvelope(name, data);
+        IOpenApiSchema envelope = scope.Components.SuccessEnvelope(name, data);
+        if (ownEnvelope is not null)
+        {
+            envelope = await scope.OwnEnvelopeAsync(ownEnvelope, envelope);
+        }
+
         foreach (var mediaType in content.Keys.ToArray())
         {
             scope.Components.Replaced(content[mediaType].Schema);
@@ -277,6 +282,47 @@ internal sealed class EnvelopeOperationTransformer : IOpenApiOperationTransforme
             }
 
             Components.AddReferenced(id, schema);
+            return Components.Reference(id);
+        }
+
+        /// <summary>
+        /// The envelope of an application's own type derived from <c>ApiResponse&lt;T&gt;</c>: <paramref name="envelope"/>
+        /// when the type adds no members, otherwise the type's component, <c>allOf</c> the envelope and the members it
+        /// adds (described as the generator describes them).
+        /// </summary>
+        public async Task<IOpenApiSchema> OwnEnvelopeAsync(Type type, IOpenApiSchema envelope)
+        {
+            var own = ResponseBodies.OwnEnvelopeMembers(type, json);
+            if (own.Count == 0)
+            {
+                return envelope;
+            }
+
+            var id = SchemaName(type);
+            if (!Components.IsOwned(id))
+            {
+                var generated = await Context.GetOrCreateSchemaAsync(type, null, cancellationToken);
+                var members = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.Object,
+                    Properties = new Dictionary<string, IOpenApiSchema>(StringComparer.Ordinal),
+                };
+                foreach (var member in own)
+                {
+                    if (generated.Properties?.TryGetValue(member, out var property) == true)
+                    {
+                        members.Properties[member] = property;
+                    }
+
+                    if (generated.Required?.Contains(member) == true)
+                    {
+                        (members.Required ??= new HashSet<string>(StringComparer.Ordinal)).Add(member);
+                    }
+                }
+
+                Components.Own(id, new OpenApiSchema { AllOf = [envelope, members] });
+            }
+
             return Components.Reference(id);
         }
 

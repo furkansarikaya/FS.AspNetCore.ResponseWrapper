@@ -140,6 +140,33 @@
         }
       }
     },
+    "/agreement/tagged-envelope": {
+      "get": {
+        "operationId": "GetAgreementTaggedEnvelope",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementTaggedEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agreement/bad-request": {
       "get": {
         "operationId": "GetAgreementBadRequest",
@@ -241,6 +268,33 @@
         }
       }
     },
+    "/agreement/any": {
+      "get": {
+        "operationId": "GetAgreementAny",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfObject"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agreement/result-void": {
       "get": {
         "operationId": "GetAgreementResultVoid",
@@ -264,6 +318,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/agreement/result-void-skipped": {
+      "get": {
+        "operationId": "GetAgreementResultVoidSkipped",
+        "responses": {
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -748,6 +812,241 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseOfPagedResultOfAgreementUser"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agreement/tagged-envelope": {
+      "get": {
+        "tags": [
+          "Agreement"
+        ],
+        "operationId": "Agreement_TaggedEnvelope",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementTaggedEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agreement/typed/ok": {
+      "get": {
+        "tags": [
+          "Agreement"
+        ],
+        "operationId": "Agreement_TypedOk",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfAgreementUser"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agreement/typed/user": {
+      "post": {
+        "tags": [
+          "Agreement"
+        ],
+        "operationId": "Agreement_TypedCreated",
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfAgreementUser"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agreement/typed/user/{id}": {
+      "get": {
+        "tags": [
+          "Agreement"
+        ],
+        "operationId": "Agreement_TypedUser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfAgreementUser"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agreement/typed/conflict": {
+      "get": {
+        "tags": [
+          "Agreement"
+        ],
+        "operationId": "Agreement_TypedConflict",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfAgreementUser"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementUser"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agreement/typed/no-content": {
+      "get": {
+        "tags": [
+          "Agreement"
+        ],
+        "operationId": "Agreement_TypedNoContent",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agreement/typed/any": {
+      "get": {
+        "tags": [
+          "Agreement"
+        ],
+        "operationId": "Agreement_TypedAny",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfObject"
                 }
               }
             }
@@ -1898,6 +2197,26 @@
           }
         }
       },
+      "AgreementTaggedEnvelope": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ApiResponseOfAgreementUser"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "tag": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "integer",
+                "format": "int32",
+                "nullable": true
+              }
+            }
+          }
+        ]
+      },
       "HttpValidationProblemDetails": {
         "type": "object",
         "additionalProperties": {
@@ -1952,6 +2271,35 @@
           "traceId": {
             "type": "string",
             "description": "Trace identifier written by the framework\u0027s problem details writer.",
+            "nullable": true
+          }
+        }
+      },
+      "ApiResponseOfObject": {
+        "type": "object",
+        "description": "Envelope of a successful response: success is true and data holds the payload.",
+        "required": [
+          "success"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "Whether the operation succeeded."
+          },
+          "data": {
+            "description": "The value the endpoint returned. Its type is not declared: the endpoint returns IResult."
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable summary of the outcome. Omitted when there is none.",
+            "nullable": true
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ResponseMetadata"
+          },
+          "statusCode": {
+            "type": "string",
+            "description": "Application-specific status code, for example an error code or a workflow state. Not the HTTP status. Omitted when none applies.",
             "nullable": true
           }
         }

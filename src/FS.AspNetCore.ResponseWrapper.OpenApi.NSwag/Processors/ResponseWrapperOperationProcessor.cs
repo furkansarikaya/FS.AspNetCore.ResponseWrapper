@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using FS.AspNetCore.ResponseWrapper.Endpoints;
 using FS.AspNetCore.ResponseWrapper.Errors;
@@ -48,14 +47,21 @@ public sealed class ResponseWrapperOperationProcessor(IServiceProvider services)
                 "ResponseWrapper services are not registered. Call services.AddResponseWrapper() before generating the document.");
         var addOn = services.GetService<IOptions<ResponseWrapperOpenApiOptions>>()?.Value ?? new ResponseWrapperOpenApiOptions();
 
-        if (!ResponseWrapperEndpoints.IsWrapped(api.ActionDescriptor.EndpointMetadata ?? [], wrapper)
-            || IsExcludedPath(context.OperationDescription.Path, wrapper))
+        var operation = context.OperationDescription.Operation;
+        var returnType = ResponseBodies.ReturnType(api.ActionDescriptor);
+        var wrapped = ResponseWrapperEndpoints.IsWrapped(api.ActionDescriptor.EndpointMetadata ?? [], wrapper)
+            && !IsExcludedPath(context.OperationDescription.Path, wrapper);
+        if (returnType == typeof(Result) && (!wrapped || !wrapper.WrapSuccessResponses))
+        {
+            DocumentNoContent(context.Document, operation);
+        }
+
+        if (!wrapped)
         {
             return true;
         }
 
         var schemas = new EnvelopeSchemas(context.Document, context.SchemaResolver, NamingPolicy(api));
-        var operation = context.OperationDescription.Operation;
 
         foreach (var (key, response) in operation.Responses.ToList())
         {
@@ -68,16 +74,23 @@ public sealed class ResponseWrapperOperationProcessor(IServiceProvider services)
             {
                 if (wrapper.WrapSuccessResponses)
                 {
-                    if (status != StatusCodes.Status204NoContent && ReturnsValuelessResult(api))
+                    if (status != StatusCodes.Status204NoContent && returnType == typeof(Result))
                     {
                         // Result.Success() is written as an envelope with null data; the generator sees no body at all
                         // (or a binary one for an MVC action it cannot type).
                         response.Content.Clear();
                         response.Schema = EnvelopeSchemas.ReferenceTo(schemas.SuccessWithoutData());
                     }
+                    else if (status == StatusCodes.Status200OK && returnType == typeof(IResult) && DeclaredType(api, status) is null)
+                    {
+                        // An IResult declares no value type (NSwag invents a binary body): a value it carries is written
+                        // as envelope data of any type.
+                        response.Content.Clear();
+                        response.Schema = EnvelopeSchemas.ReferenceTo(schemas.SuccessWithAnyData());
+                    }
                     else
                     {
-                        WrapSuccess(context, api, wrapper, schemas, status, response);
+                        WrapSuccess(context, api, wrapper, schemas, status, response, JsonOptions(api));
                     }
 
                     Describe(response, status);
@@ -111,7 +124,8 @@ public sealed class ResponseWrapperOperationProcessor(IServiceProvider services)
         ResponseWrapperOptions wrapper,
         EnvelopeSchemas schemas,
         int status,
-        OpenApiResponse response)
+        OpenApiResponse response,
+        JsonSerializerOptions json)
     {
         var original = response.Schema;
         if (original is null)
@@ -128,17 +142,19 @@ public sealed class ResponseWrapperOperationProcessor(IServiceProvider services)
 
         JsonSchema payload;
         string name;
+        var asIs = false;
         if (ResponseWrapperEndpoints.GetPageItemType(clrType, wrapper) is { } itemType)
         {
             var item = Generate(context, itemType);
             payload = schemas.Page(item);
             name = "PageOf" + SchemaNames.Of(item, context.Document, itemType);
         }
-        else if (EnvelopeDataOf(clrType) is { } envelopeData)
+        else if (ResponseBodies.EnvelopeDataOf(clrType) is { } envelopeData)
         {
             // An action that already returns the envelope is written as-is: document its data like any other T.
             payload = Generate(context, envelopeData);
             name = SchemaNames.Of(payload, context.Document, envelopeData);
+            asIs = true;
         }
         else
         {
@@ -147,7 +163,26 @@ public sealed class ResponseWrapperOperationProcessor(IServiceProvider services)
         }
 
         ComponentPruner.Replaced(context.Document, original);
-        response.Schema = EnvelopeSchemas.ReferenceTo(schemas.Success(payload, name));
+        var envelope = schemas.Success(payload, name);
+        if (asIs)
+        {
+            envelope = schemas.Derived(original.ActualSchema, envelope, ResponseBodies.OwnEnvelopeMembers(clrType, json));
+        }
+
+        response.Schema = EnvelopeSchemas.ReferenceTo(envelope);
+    }
+
+    /// <summary>
+    /// A <c>Result.Success()</c> that is not wrapped (<c>WrapSuccessResponses = false</c>, an endpoint the wrapper skips)
+    /// has no body: the runtime answers 204, where the generator documented 200.
+    /// </summary>
+    private static void DocumentNoContent(OpenApiDocument document, OpenApiOperation operation)
+    {
+        if (operation.Responses.Remove("200", out var documented))
+        {
+            ComponentPruner.Replaced(document, documented.Schema);
+            operation.Responses.TryAdd("204", new OpenApiResponse { Description = EnvelopeTexts.NoContent });
+        }
     }
 
     private static Type? DeclaredType(ApiDescription api, int status) =>
@@ -196,38 +231,6 @@ public sealed class ResponseWrapperOperationProcessor(IServiceProvider services)
         }
     }
 
-    /// <summary>Whether the endpoint returns the non-generic <see cref="Result"/> (directly, or as a task of it).</summary>
-    private static bool ReturnsValuelessResult(ApiDescription api)
-    {
-        var method = api.ActionDescriptor is ControllerActionDescriptor controller
-            ? controller.MethodInfo
-            : api.ActionDescriptor.EndpointMetadata?.OfType<MethodInfo>().FirstOrDefault();
-        var type = method?.ReturnType;
-        if (type is { IsGenericType: true } && type.GetGenericTypeDefinition() is var definition
-            && (definition == typeof(Task<>) || definition == typeof(ValueTask<>)))
-        {
-            type = type.GetGenericArguments()[0];
-        }
-
-        return type == typeof(Result);
-    }
-
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, Type?> EnvelopeData = new();
-
-    /// <summary>The <c>T</c> of <c>ApiResponse&lt;T&gt;</c> when <paramref name="type"/> is, or derives from, it; otherwise <see langword="null"/>.</summary>
-    private static Type? EnvelopeDataOf(Type type) => EnvelopeData.GetOrAdd(type, static t =>
-    {
-        for (var current = t; current is not null; current = current.BaseType)
-        {
-            if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(ApiResponse<>))
-            {
-                return current.GetGenericArguments()[0];
-            }
-        }
-
-        return null;
-    });
-
     private static bool IsExcludedType(Type type, ResponseWrapperOptions options) =>
         options.ExcludedTypes.Any(excluded => excluded.IsAssignableFrom(type));
 
@@ -237,8 +240,11 @@ public sealed class ResponseWrapperOperationProcessor(IServiceProvider services)
         return ResponseWrapperEndpoints.IsExcludedPath(requestPath, options);
     }
 
-    private JsonNamingPolicy? NamingPolicy(ApiDescription api) =>
+    private JsonNamingPolicy? NamingPolicy(ApiDescription api) => JsonOptions(api).PropertyNamingPolicy;
+
+    // The serializer options the runtime writes the response with: MVC's for controllers, the HTTP ones for minimal endpoints.
+    private JsonSerializerOptions JsonOptions(ApiDescription api) =>
         api.ActionDescriptor is ControllerActionDescriptor
-            ? services.GetService<IOptions<MvcJsonOptions>>()?.Value.JsonSerializerOptions.PropertyNamingPolicy
-            : services.GetService<IOptions<HttpJsonOptions>>()?.Value.SerializerOptions.PropertyNamingPolicy;
+            ? services.GetRequiredService<IOptions<MvcJsonOptions>>().Value.JsonSerializerOptions
+            : services.GetRequiredService<IOptions<HttpJsonOptions>>().Value.SerializerOptions;
 }

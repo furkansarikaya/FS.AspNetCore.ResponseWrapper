@@ -94,6 +94,12 @@ internal sealed class DocumentComponents
     /// <summary>Registers a schema the generator describes (a page item, ProblemDetails) unless the document has it.</summary>
     public void AddReferenced(string id, IOpenApiSchema schema) => _referenced.TryAdd(id, schema);
 
+    /// <summary>Whether this add-on already wrote the component <paramref name="id"/>.</summary>
+    public bool IsOwned(string id) => _owned.ContainsKey(id);
+
+    /// <summary>Writes the component <paramref name="id"/>, replacing the one the generator described under that id.</summary>
+    public void Own(string id, IOpenApiSchema schema) => _owned[id] = schema;
+
     /// <summary>
     /// Notes that a response schema the generator produced is replaced by an envelope, so the components only it
     /// pulled in can be dropped once nothing references them.
@@ -131,6 +137,9 @@ internal sealed class DocumentComponents
 
     /// <summary>The <c>data</c> of a success envelope that carries no value (<c>Result.Success()</c>).</summary>
     public static OpenApiSchema NoData() => new() { Type = JsonSchemaType.Null, Description = EnvelopeTexts.NoData };
+
+    /// <summary>The <c>data</c> of a success envelope whose value type is not declared (an <c>IResult</c>): any value.</summary>
+    public static OpenApiSchema AnyData() => new() { Description = EnvelopeTexts.AnyData };
 
     /// <summary>The <c>data</c> of a page: <c>{ items: TItem[] }</c>.</summary>
     public OpenApiSchema PageData(IOpenApiSchema item) =>

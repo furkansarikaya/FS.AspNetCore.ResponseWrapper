@@ -13,6 +13,7 @@ internal static class EnvelopeTexts
     public const string Success = "Whether the operation succeeded.";
     public const string ErrorData = "Null, or the body of an error result that is neither a message nor problem details, for example Conflict(body).";
     public const string NoData = "Always null: the operation returns no value.";
+    public const string AnyData = "The value the endpoint returned. Its type is not declared: the endpoint returns IResult.";
     public const string Message = "Human-readable summary of the outcome. Omitted when there is none.";
     public const string StatusCode = "Application-specific status code, for example an error code or a workflow state. Not the HTTP status. Omitted when none applies.";
     public const string Errors = "Error messages of the failed request. Omitted when there are none.";
@@ -51,4 +52,5 @@ internal static class EnvelopeTexts
     public const string ProblemErrors = "Error messages of the failed request. A validation failure writes field name to the messages that failed instead (see HttpValidationProblemDetails).";
 
     public const string InternalServerError = "Internal Server Error";
+    public const string NoContent = "No Content";
 }

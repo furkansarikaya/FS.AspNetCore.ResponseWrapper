@@ -1,11 +1,9 @@
 using System.Globalization;
-using System.Reflection;
 using System.Text.Json;
 using FS.AspNetCore.ResponseWrapper.Endpoints;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.SwaggerGen;
@@ -32,7 +30,13 @@ internal sealed class ResponseWrapperOperationFilter(
     public void Apply(OpenApiOperation operation, OperationFilterContext context)
     {
         var api = context.ApiDescription;
-        if (!ResponseWrapperEndpoints.IsWrapped(api.ActionDescriptor.EndpointMetadata ?? [], _wrapper) || IsExcludedPath(api))
+        var wrapped = ResponseWrapperEndpoints.IsWrapped(api.ActionDescriptor.EndpointMetadata ?? [], _wrapper) && !IsExcludedPath(api);
+        if (ResponseBodies.ReturnType(api.ActionDescriptor) == typeof(Errors.Result) && (!wrapped || !_wrapper.WrapSuccessResponses))
+        {
+            DocumentNoContent(operation);
+        }
+
+        if (!wrapped)
         {
             return;
         }
@@ -54,9 +58,22 @@ internal sealed class ResponseWrapperOperationFilter(
         }
     }
 
+    /// <summary>
+    /// A <c>Result.Success()</c> that is not wrapped (<c>WrapSuccessResponses = false</c>, an endpoint the wrapper skips)
+    /// has no body: the runtime answers 204, where the generator documented 200.
+    /// </summary>
+    private static void DocumentNoContent(OpenApiOperation operation)
+    {
+        if (operation.Responses?.Remove("200") == true)
+        {
+            operation.Responses.TryAdd("204", new OpenApiResponse { Description = EnvelopeTexts.NoContent });
+        }
+    }
+
     private void WrapSuccess(OpenApiOperation operation, OperationFilterContext context, EnvelopeSchemas schemas)
     {
-        if (ReturnsValuelessResult(context.ApiDescription))
+        var returnType = ResponseBodies.ReturnType(context.ApiDescription.ActionDescriptor);
+        if (returnType == typeof(Errors.Result))
         {
             // Result.Success() is written as an envelope with null data; the generator sees no body at all.
             foreach (var (key, value) in operation.Responses!.ToArray())
@@ -74,6 +91,16 @@ internal sealed class ResponseWrapperOperationFilter(
             return;
         }
 
+        if (returnType == typeof(IResult)
+            && operation.Responses!.TryGetValue("200", out var untyped) && untyped is OpenApiResponse { Content: not { Count: > 0 } } anyResponse)
+        {
+            // An IResult declares no value type: a value it carries is written as envelope data of any type.
+            anyResponse.Content = new Dictionary<string, IOpenApiMediaType>
+            {
+                [JsonContentType] = new OpenApiMediaType { Schema = schemas.Success("ApiResponseOfObject", EnvelopeSchemas.AnyData()) },
+            };
+        }
+
         foreach (var responseType in context.ApiDescription.SupportedResponseTypes)
         {
             var type = responseType.Type;
@@ -89,8 +116,9 @@ internal sealed class ResponseWrapperOperationFilter(
 
             // An action that already returns the envelope is written as-is by the runtime: no page reshaping, and its
             // data is documented like any other T.
-            var asIs = EnvelopeDataOf(type) is not null;
-            if (EnvelopeDataOf(type) is { } envelopeData)
+            var declaredType = type;
+            var asIs = ResponseBodies.EnvelopeDataOf(type) is not null;
+            if (ResponseBodies.EnvelopeDataOf(type) is { } envelopeData)
             {
                 type = envelopeData;
             }
@@ -110,6 +138,12 @@ internal sealed class ResponseWrapperOperationFilter(
             }
 
             var envelope = schemas.Success(id, data);
+            if (asIs)
+            {
+                envelope = schemas.Derived(
+                    declaredType, envelope, ResponseBodies.OwnEnvelopeMembers(declaredType, mvcJson.Value.JsonSerializerOptions));
+            }
+
             foreach (var mediaType in content.Keys.ToArray())
             {
                 EnvelopeSchemas.Replaced(context.SchemaRepository, content[mediaType].Schema);
@@ -198,39 +232,7 @@ internal sealed class ResponseWrapperOperationFilter(
         return ResponseWrapperEndpoints.IsExcludedPath(path, _wrapper);
     }
 
-    /// <summary>Whether the endpoint returns the non-generic <see cref="Errors.Result"/> (directly, or as a task of it).</summary>
-    private static bool ReturnsValuelessResult(Microsoft.AspNetCore.Mvc.ApiExplorer.ApiDescription api)
-    {
-        var method = api.ActionDescriptor is ControllerActionDescriptor controller
-            ? controller.MethodInfo
-            : api.ActionDescriptor.EndpointMetadata?.OfType<MethodInfo>().FirstOrDefault();
-        var type = method?.ReturnType;
-        if (type is { IsGenericType: true } && type.GetGenericTypeDefinition() is var definition
-            && (definition == typeof(Task<>) || definition == typeof(ValueTask<>)))
-        {
-            type = type.GetGenericArguments()[0];
-        }
-
-        return type == typeof(Errors.Result);
-    }
-
     private bool IsExcludedType(Type type) => _wrapper.ExcludedTypes.Any(excluded => excluded.IsAssignableFrom(type));
-
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, Type?> EnvelopeData = new();
-
-    /// <summary>The <c>T</c> of <c>ApiResponse&lt;T&gt;</c> when <paramref name="type"/> is, or derives from, it; otherwise <see langword="null"/>.</summary>
-    private static Type? EnvelopeDataOf(Type type) => EnvelopeData.GetOrAdd(type, static t =>
-    {
-        for (var current = t; current is not null; current = current.BaseType)
-        {
-            if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(ApiResponse<>))
-            {
-                return current.GetGenericArguments()[0];
-            }
-        }
-
-        return null;
-    });
 
     // Same naming as the generator's own ids, with collections spelled out: List<UserDto> -> ListOfUserDto.
     private string NameOf(Type type)

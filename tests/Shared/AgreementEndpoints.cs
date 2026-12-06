@@ -28,6 +28,14 @@ public sealed class AgreementEnvelope : ApiResponse<AgreementUser>;
 /// <summary>An application's own envelope of a page: written as it is, so data is the whole page object.</summary>
 public sealed class AgreementPageEnvelope : ApiResponse<PagedResult<AgreementUser>>;
 
+/// <summary>An application's own envelope with properties of its own: written as it is, those properties included.</summary>
+public sealed class AgreementTaggedEnvelope : ApiResponse<AgreementUser>
+{
+    public required string Tag { get; set; }
+
+    public int? Revision { get; set; }
+}
+
 public static class AgreementData
 {
     public static readonly AgreementUser Ada = new(1, "Ada", "ada@example.com");
@@ -58,6 +66,29 @@ public sealed class AgreementController : ControllerBase
 
     [HttpGet("derived-page-envelope")]
     public AgreementPageEnvelope DerivedPageEnvelope() => new() { Success = true, Data = AgreementData.Page() };
+
+    [HttpGet("tagged-envelope")]
+    public AgreementTaggedEnvelope TaggedEnvelope() => new() { Success = true, Data = AgreementData.Ada, Tag = "v1" };
+
+    [HttpGet("typed/ok")]
+    public Ok<AgreementUser> TypedOk() => TypedResults.Ok(AgreementData.Ada);
+
+    [HttpPost("typed/user")]
+    public Created<AgreementUser> TypedCreated() => TypedResults.Created("/api/agreement/user/2", AgreementData.Ada);
+
+    [HttpGet("typed/user/{id:int}")]
+    public Results<Ok<AgreementUser>, NotFound> TypedUser(int id) =>
+        id == AgreementData.Ada.Id ? TypedResults.Ok(AgreementData.Ada) : TypedResults.NotFound();
+
+    [HttpGet("typed/conflict")]
+    public Task<Results<Ok<AgreementUser>, Conflict<AgreementUser>>> TypedConflict() =>
+        Task.FromResult<Results<Ok<AgreementUser>, Conflict<AgreementUser>>>(TypedResults.Conflict(AgreementData.Ada));
+
+    [HttpGet("typed/no-content")]
+    public NoContent TypedNoContent() => TypedResults.NoContent();
+
+    [HttpGet("typed/any")]
+    public IResult TypedAny() => TypedResults.Ok(AgreementData.Ada);
 
     [HttpGet("result-void")]
     public Result ResultVoid() => Result.Success();
@@ -92,9 +123,12 @@ public static class AgreementEndpoints
             id == AgreementData.Ada.Id ? TypedResults.Ok(AgreementData.Ada) : TypedResults.NotFound());
         group.MapPost("/user", () => TypedResults.Created("/agreement/user/2", AgreementData.Ada));
         group.MapGet("/derived-envelope", () => new AgreementEnvelope { Success = true, Data = AgreementData.Ada });
+        group.MapGet("/tagged-envelope", () => new AgreementTaggedEnvelope { Success = true, Data = AgreementData.Ada, Tag = "v1" });
         group.MapGet("/bad-request", Results<Ok<AgreementUser>, BadRequest<string>> () => TypedResults.BadRequest("The name is taken."));
         group.MapGet("/conflict", Results<Ok<AgreementUser>, Conflict<AgreementUser>> () => TypedResults.Conflict(AgreementData.Ada));
         group.MapGet("/file", () => TypedResults.File(AgreementData.Csv, "text/csv"));
         endpoints.MapGet("/agreement/result-void", () => Result.Success());
+        endpoints.MapGet("/agreement/result-void-skipped", () => Result.Success()).SkipResponseWrapper();
+        group.MapGet("/any", IResult () => TypedResults.Ok(AgreementData.Ada));
     }
 }

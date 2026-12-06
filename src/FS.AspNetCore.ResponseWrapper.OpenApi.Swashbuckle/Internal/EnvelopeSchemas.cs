@@ -15,6 +15,7 @@ internal sealed class EnvelopeSchemas(ISchemaGenerator generator, SchemaReposito
     public const string ErrorResponseId = "ApiErrorResponse";
 
     private static readonly ConditionalWeakTable<SchemaRepository, HashSet<string>> ReplacedIds = [];
+    private static readonly ConditionalWeakTable<SchemaRepository, HashSet<string>> DerivedIds = [];
 
     /// <summary>
     /// Notes that a response schema the generator produced is replaced by an envelope, so the components only it
@@ -90,8 +91,47 @@ internal sealed class EnvelopeSchemas(ISchemaGenerator generator, SchemaReposito
         return new OpenApiSchemaReference(id);
     }
 
+    /// <summary>
+    /// The envelope of an application's own type derived from <c>ApiResponse&lt;T&gt;</c> that adds the members
+    /// <paramref name="own"/>: the type's component, rewritten to <c>allOf</c> the envelope and those members
+    /// (described as the generator describes them). <paramref name="envelope"/> when the type adds nothing.
+    /// </summary>
+    public IOpenApiSchema Derived(Type type, IOpenApiSchema envelope, IReadOnlyList<string> own)
+    {
+        if (own.Count == 0 || generator.GenerateSchema(type, repository) is not OpenApiSchemaReference { Reference.Id: { } id })
+        {
+            return envelope;
+        }
+
+        var rewritten = DerivedIds.GetValue(repository, _ => []);
+        if (rewritten.Add(id))
+        {
+            var generated = repository.Schemas[id];
+            var members = new OpenApiSchema { Type = JsonSchemaType.Object, Properties = new Dictionary<string, IOpenApiSchema>() };
+            foreach (var member in own)
+            {
+                if (generated.Properties?.TryGetValue(member, out var property) == true)
+                {
+                    members.Properties[member] = property;
+                }
+
+                if (generated.Required?.Contains(member) == true)
+                {
+                    (members.Required ??= new HashSet<string>()).Add(member);
+                }
+            }
+
+            repository.Schemas[id] = new OpenApiSchema { AllOf = [envelope, members] };
+        }
+
+        return new OpenApiSchemaReference(id);
+    }
+
     /// <summary>The <c>data</c> of a success envelope that carries no value (<c>Result.Success()</c>).</summary>
     public static IOpenApiSchema NoData() => new OpenApiSchema { Type = JsonSchemaType.Null, Description = EnvelopeTexts.NoData };
+
+    /// <summary>The <c>data</c> of a success envelope whose value type is not declared (an <c>IResult</c>): any value.</summary>
+    public static IOpenApiSchema AnyData() => new OpenApiSchema { Description = EnvelopeTexts.AnyData };
 
     public IOpenApiSchema Page(IOpenApiSchema item) => new OpenApiSchema
     {

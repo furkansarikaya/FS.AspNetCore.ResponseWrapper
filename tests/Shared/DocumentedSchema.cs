@@ -44,16 +44,25 @@ internal sealed class DocumentedSchema(JsonNode document)
         return schema.AsObject();
     }
 
-    private void Check(JsonNode schemaNode, JsonNode? value, string at, List<string> errors)
+    /// <param name="composed">
+    /// Property names documented by the other parts of an enclosing <c>allOf</c>: a part does not report them as
+    /// undocumented (<c>allOf: [ApiResponseOfUser, { properties: { tag } }]</c> documents success, data and tag).
+    /// </param>
+    private void Check(JsonNode schemaNode, JsonNode? value, string at, List<string> errors, IReadOnlySet<string>? composed = null)
     {
         var schema = Resolve(schemaNode);
         var types = Types(schema, out var nullable);
 
-        foreach (var part in schema["allOf"]?.AsArray() ?? [])
+        if (schema["allOf"] is JsonArray parts)
         {
-            if (value is not null || !nullable)
+            var names = new HashSet<string>(composed ?? new HashSet<string>(), StringComparer.Ordinal);
+            CollectProperties(schema, names);
+            foreach (var part in parts)
             {
-                Check(part!, value, at, errors);
+                if (value is not null || !nullable)
+                {
+                    Check(part!, value, at, errors, names);
+                }
             }
         }
 
@@ -107,7 +116,7 @@ internal sealed class DocumentedSchema(JsonNode document)
 
         if (value is JsonObject obj)
         {
-            CheckObject(schema, obj, at, errors);
+            CheckObject(schema, obj, at, errors, composed);
         }
         else if (value is JsonArray array && schema["items"] is { } items)
         {
@@ -118,7 +127,21 @@ internal sealed class DocumentedSchema(JsonNode document)
         }
     }
 
-    private void CheckObject(JsonObject schema, JsonObject value, string at, List<string> errors)
+    /// <summary>The property names <paramref name="schema"/> documents, its <c>allOf</c> parts included.</summary>
+    private void CollectProperties(JsonObject schema, HashSet<string> names)
+    {
+        foreach (var (name, _) in schema["properties"]?.AsObject() ?? [])
+        {
+            names.Add(name);
+        }
+
+        foreach (var part in schema["allOf"]?.AsArray() ?? [])
+        {
+            CollectProperties(Resolve(part!), names);
+        }
+    }
+
+    private void CheckObject(JsonObject schema, JsonObject value, string at, List<string> errors, IReadOnlySet<string>? composed)
     {
         foreach (var required in schema["required"]?.AsArray() ?? [])
         {
@@ -144,7 +167,8 @@ internal sealed class DocumentedSchema(JsonNode document)
             {
                 Check(additionalSchema, child, $"{at}.{name}", errors);
             }
-            else if (properties is not null && schema["allOf"] is null && schema["oneOf"] is null && schema["anyOf"] is null)
+            else if (properties is not null && composed?.Contains(name) != true
+                && schema["allOf"] is null && schema["oneOf"] is null && schema["anyOf"] is null)
             {
                 errors.Add($"{at}: '{name}' is not documented");
             }

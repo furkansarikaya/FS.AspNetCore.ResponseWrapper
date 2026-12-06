@@ -92,7 +92,9 @@ Document generation throws `InvalidOperationException` if `AddResponseWrapper()`
 `.WithResponseWrapper()` or a `Result`/`Result<T>` return type, minus `[SkipApiResponseWrapper]` / `.SkipResponseWrapper()`.
 `ExcludedPaths` (through `ResponseWrapperEndpoints.IsExcludedPath`), `ExcludedTypes`, `WrapSuccessResponses`,
 `WrapErrorResponses` and `ErrorFormat` are applied on top.
-Operations that are not wrapped are left exactly as the generator produced them.
+Operations that are not wrapped are left exactly as the generator produced them, with one exception: an operation that
+returns the non-generic `Result` answers `204` without a body when its success is not wrapped
+(`WrapSuccessResponses = false`, `.SkipResponseWrapper()`, an excluded path), so its `200` is documented as `204 No Content`.
 
 **Success responses.** `T` becomes a component named `ApiResponseOf{T}`, for example `ApiResponseOfUserDto`,
 `ApiResponseOfListOfUserDto`:
@@ -118,6 +120,10 @@ descriptions; what differs is forced by the generator: OpenAPI 3.0 (Swashbuckle,
 `oneOf`; a `$ref` cannot carry a description in 3.0, so `data` and `metadata` are described by the component they point
 to; names of user types (and of the generic types built from them) and the schemas of user types follow each generator.
 An operation that returns the non-generic `Result` is documented as `ApiResponseOfVoid` (`data` is always null).
+Typed HTTP results are documented by what they declare, for minimal endpoints and MVC actions alike: `Ok<T>`,
+`Created<T>` and the value cases of `Results<...>` become `ApiResponseOf{T}` with their status, their error cases
+(`NotFound`, `Conflict<T>`) become error responses, `NoContent` stays a `204` without a body. An operation that returns
+plain `IResult` declares no value type: its `200` is documented as `ApiResponseOfObject`, whose `data` is any value.
 The envelope is always JSON: a `text/plain` media type the generator listed for the response (a `string` result, MVC's
 string formatter) is dropped, and `application/json` is used when nothing else is left. Responses the framework writes
 as they are stay as the generator documented them: declared action or HTTP result types (`FileContentResult`,
@@ -165,4 +171,16 @@ method or `services.Configure<ResponseWrapperOpenApiOptions>(...)` with the matc
   shape of `ApiResponse<T>`, `ProblemDetails` while errors are the envelope) are removed from `components` when nothing
   else references them.
 - An action that returns `ApiResponse<T>` itself is written as-is by the runtime: it is documented as `ApiResponseOf{T}`
-  with `data` of type `T`, never reshaped into `{ items }`, even when `T` is a page.
+  with `data` of type `T`, never reshaped into `{ items }`, even when `T` is a page. A type derived from `ApiResponse<T>`
+  that adds members of its own is written with those members, so it gets a component under the generator's name for
+  the type: `allOf` of `ApiResponseOf{T}` and an object with the added members (described as the generator describes
+  them):
+
+  ```json
+  "TaggedEnvelope": {
+    "allOf": [
+      { "$ref": "#/components/schemas/ApiResponseOfUserDto" },
+      { "type": "object", "properties": { "tag": { "type": "string" } } }
+    ]
+  }
+  ```
