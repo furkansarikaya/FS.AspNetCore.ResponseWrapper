@@ -1,5 +1,4 @@
 using FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Internal;
-using FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Processors;
 using Microsoft.Extensions.DependencyInjection;
 using NSwag.Generation.AspNetCore;
 

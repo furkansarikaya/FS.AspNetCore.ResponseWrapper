@@ -1,28 +1,18 @@
 namespace FS.AspNetCore.ResponseWrapper.Models;
 
 /// <summary>
-/// Defines a contract for objects that contain custom metadata to be included in API responses.
-/// This interface enables the ResponseWrapper system to automatically extract and merge
-/// custom metadata from response data into the top-level metadata structure, providing
-/// flexible extension capabilities for application-specific metadata requirements.
+/// Adds entries to the envelope's <c>metadata.additional</c> from the returned object: when the root object of a
+/// wrapped success response implements this interface, the entries of <see cref="Metadata"/> are merged into
+/// <c>metadata.additional</c>.
 /// </summary>
 /// <remarks>
-/// This interface follows the same lightweight, non-intrusive design as IHasStatusCode,
-/// allowing any response object to provide custom metadata without requiring inheritance
-/// from specific base classes or implementing complex interfaces.
-/// 
-/// **Automatic Extraction**: When the ResponseWrapper filter processes a response,
-/// it automatically checks if the response data implements this interface. If it does,
-/// the custom metadata is extracted and merged with the system-generated metadata,
-/// ensuring that application-specific metadata appears alongside standard metadata.
-/// 
-/// **Flexible Structure**: The interface doesn't prescribe specific metadata keys or values,
-/// allowing each application to define their own metadata vocabulary that matches their
-/// business requirements and client needs.
-/// 
-/// **Use Cases**: Common scenarios include workflow state information, business process
-/// indicators, feature flags, permission contexts, or any application-specific data
-/// that clients need for decision-making or user experience enhancement.
+/// <para>
+/// Only the <b>root</b> object is inspected (the value an action or endpoint returns, or the value of a
+/// <c>Result&lt;T&gt;</c>); nested objects and list items are not. The value is <b>copied</b>: the property stays in
+/// <c>data</c> as the serializer writes it (add <c>[JsonIgnore]</c> to keep it out of <c>data</c>). On a key collision
+/// the higher-precedence source wins: <c>Result.WithMetadata()</c>, then <c>IResponseContext.Metadata</c>, then this
+/// interface. Applies to success envelopes only.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -56,8 +46,8 @@ public interface IHasMetadata
     /// in API responses that goes beyond the standard business data and system metadata.
     /// 
     /// **Key Naming Conventions**: Use descriptive, camelCase key names that clearly
-    /// indicate the purpose of the metadata. Avoid keys that conflict with standard
-    /// metadata properties like 'requestId', 'timestamp', or 'executionTimeMs'.
+    /// indicate the purpose of the metadata. Keys are written as given under <c>metadata.additional</c>; they never
+    /// replace standard metadata fields such as <c>requestId</c> or <c>timestamp</c>.
     /// 
     /// **Value Types**: Values can be any type that can be serialized to JSON, including
     /// primitives, objects, arrays, and nested structures. Consider the client's ability

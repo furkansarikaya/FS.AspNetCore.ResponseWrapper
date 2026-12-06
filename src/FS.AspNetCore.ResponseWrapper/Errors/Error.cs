@@ -31,7 +31,10 @@ public sealed record Error
     /// </summary>
     public string? Message { get; }
 
-    /// <summary>Machine-readable code for <c>statusCode</c>. <c>null</c> uses the default code of the status.</summary>
+    /// <summary>
+    /// Machine-readable code for <c>statusCode</c>. <c>null</c> uses the code of the <see cref="Type"/> (see
+    /// <c>ResponseWrapperOptions.MapErrorType</c>), or for <see cref="Custom"/> errors the default code of the status.
+    /// </summary>
     public string? Code { get; }
 
     /// <summary>Field-level errors (field name → messages), written as <c>validationErrors</c>.</summary>
@@ -80,7 +83,10 @@ public sealed record Error
     /// <summary>An error with an explicit HTTP status.</summary>
     /// <param name="httpStatus">HTTP status between 400 and 599.</param>
     /// <param name="message">Client-facing message.</param>
-    /// <param name="code">Machine-readable code; defaults to <c>HTTP_{status}</c>.</param>
+    /// <param name="code">
+    /// Machine-readable code; defaults to the status's code (<c>BAD_REQUEST</c>, <c>NOT_FOUND</c>, <c>CONFLICT</c>, ...)
+    /// or <c>HTTP_{status}</c> for a status without one.
+    /// </param>
     public static Error Custom(int httpStatus, string message, string? code = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(httpStatus, 400);

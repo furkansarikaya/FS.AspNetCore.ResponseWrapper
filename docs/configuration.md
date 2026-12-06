@@ -15,8 +15,9 @@ builder.Services.Configure<ErrorMessageConfiguration>(e => e.NotFoundErrorMessag
 
 `AddResponseWrapper` validates `ResponseWrapperOptions` at startup (`ValidateOnStart`): an `ExcludedPaths` entry that is
 blank or does not start with `/`, a blank `EchoedRequestHeaders` entry, a `null` `ExcludedPaths`, `EchoedRequestHeaders`
-or `ExcludedTypes` array, an empty `CorrelationIdHeaderName` while correlation ids are on, or a `null` in
-`ExcludedTypes` stops the application with an `OptionsValidationException`.
+or `ExcludedTypes` array, an empty `CorrelationIdHeaderName` while correlation ids are on, a `null` in
+`ExcludedTypes`, or a `null` `ResponseEnrichers`, `MetadataProviders` or `ResponseTransformers` list or entry stops the
+application with an `OptionsValidationException`.
 
 ## ResponseWrapperOptions
 

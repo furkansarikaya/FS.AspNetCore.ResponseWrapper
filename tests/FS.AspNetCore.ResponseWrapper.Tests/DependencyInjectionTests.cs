@@ -144,6 +144,46 @@ public sealed class DependencyInjectionTests
         failure.ShouldContain("ExcludedTypes must not be null.");
     }
 
+    // Bug: a null hook (for example options.ResponseEnrichers.Add(sp.GetService<T>()) for an unregistered service) or a
+    // null hook list passed startup validation and threw NullReferenceException on every wrapped request instead.
+    [Theory]
+    [InlineData("ResponseEnrichers")]
+    [InlineData("MetadataProviders")]
+    [InlineData("ResponseTransformers")]
+    public void AddResponseWrapper_NullHookEntry_FailsValidationWithClearMessage(string list)
+    {
+        var failure = ValidationFailure(o =>
+        {
+            switch (list)
+            {
+                case "ResponseEnrichers": o.ResponseEnrichers.Add(null!); break;
+                case "MetadataProviders": o.MetadataProviders.Add(null!); break;
+                default: o.ResponseTransformers.Add(null!); break;
+            }
+        });
+
+        failure.ShouldContain($"{list} must not contain null.");
+    }
+
+    [Theory]
+    [InlineData("ResponseEnrichers")]
+    [InlineData("MetadataProviders")]
+    [InlineData("ResponseTransformers")]
+    public void AddResponseWrapper_NullHookList_FailsValidationWithClearMessage(string list)
+    {
+        var failure = ValidationFailure(o =>
+        {
+            switch (list)
+            {
+                case "ResponseEnrichers": o.ResponseEnrichers = null!; break;
+                case "MetadataProviders": o.MetadataProviders = null!; break;
+                default: o.ResponseTransformers = null!; break;
+            }
+        });
+
+        failure.ShouldContain($"{list} must not be null.");
+    }
+
     [Fact]
     public async Task AddResponseWrapper_BlankEchoedRequestHeaderEntry_FailsHostStart()
     {

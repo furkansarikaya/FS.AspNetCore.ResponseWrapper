@@ -1,11 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FS.AspNetCore.ResponseWrapper.Models;
-using FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Processors;
+using FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Internal;
 using FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Tests.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using NJsonSchema.Generation;
 using NSwag.Generation.AspNetCore;
 
 namespace FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Tests;
@@ -398,6 +399,90 @@ public sealed class DocumentBehaviorTests
         Should.Throw<ArgumentNullException>(() => ((AspNetCoreOpenApiDocumentGeneratorSettings)null!).AddResponseWrapper(provider));
         Should.Throw<ArgumentNullException>(() => new AspNetCoreOpenApiDocumentGeneratorSettings().AddResponseWrapper(null!));
     }
+
+    // Bug: with nullable responses NSwag wraps each response schema in oneOf; the pruner did not see through the wrapper,
+    // kept the generator's CLR envelope and removed the metadata components it still referenced, so ToJson threw and the
+    // document endpoint answered 500.
+    [Fact]
+    public async Task Document_NullableResponseSchemas_PrunesWithoutDanglingReferences()
+    {
+        await using var app = await NSwagTestApp.StartAsync(
+            NSwagTestApp.ConfigureSnapshotOptions,
+            configureDocument: settings => settings.DefaultResponseReferenceTypeNullHandling = ReferenceTypeNullHandling.Null);
+
+        var document = await app.GetDocumentAsync();
+
+        var schemas = document["components"]!["schemas"]!.AsObject();
+        foreach (var reference in References(document))
+        {
+            schemas.ContainsKey(reference).ShouldBeTrue(reference);
+        }
+
+        SchemaRef(Responses(document, "/api/users/{id}")["200"]).ShouldBe(EnvelopeUser);
+        schemas["ApiResponseOfUserDto"]!["properties"]!["data"]!["$ref"]!.GetValue<string>().ShouldBe(UserRef);
+        schemas.ContainsKey("ApiResponseOfUserDto2").ShouldBeFalse();
+        schemas.ContainsKey("ResponseMetadata2").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Document_NothingWrapped_KeepsTheGeneratorsComponents()
+    {
+        await using var app = await NSwagTestApp.StartAsync(o =>
+        {
+            o.WrapSuccessResponses = false;
+            o.WrapErrorResponses = false;
+        });
+
+        var document = await app.GetDocumentAsync();
+
+        var schemas = document["components"]!["schemas"]!.AsObject();
+        schemas.ContainsKey("UserDto").ShouldBeTrue();
+        schemas.ContainsKey("PagedResultOfUserDto").ShouldBeTrue();
+        schemas.ContainsKey("ApiErrorResponse").ShouldBeFalse();
+        SchemaRef(Responses(document, "/api/users/{id}")["200"]).ShouldBe(UserRef);
+    }
+
+    [Fact]
+    public async Task Document_OnlyUnwrappedOperations_KeepsTheGeneratorsDocument()
+    {
+        await using var app = await NSwagTestApp.StartAsync(configureDocument: settings =>
+            settings.OperationProcessors.Insert(0, new global::NSwag.Generation.Processors.OperationProcessor(
+                context => context.OperationDescription.Path == "/legacy")));
+
+        var document = await app.GetDocumentAsync();
+
+        document["paths"]!.AsObject().Select(p => p.Key).ShouldBe(["/legacy"]);
+        SchemaRef(Responses(document, "/legacy")["200"]).ShouldBe(UserRef);
+        document["components"]!["schemas"]!.AsObject().Select(s => s.Key).ShouldBe(["UserDto"]);
+    }
+
+    [Fact]
+    public async Task Document_Swagger2_DocumentsEnvelopeWithoutPruning()
+    {
+        await using var app = await NSwagTestApp.StartAsync(configureServices: services =>
+            services.AddSwaggerDocument((settings, provider) =>
+            {
+                settings.DocumentName = "v2";
+                settings.SchemaSettings.UseXmlDocumentation = false;
+                settings.AddResponseWrapper(provider);
+            }));
+
+        var document = JsonNode.Parse(await app.Client.GetStringAsync("/swagger/v2/swagger.json"))!.AsObject();
+
+        document["swagger"]!.GetValue<string>().ShouldBe("2.0");
+        document["paths"]!["/api/users/{id}"]!["get"]!["responses"]!["200"]!["schema"]!["$ref"]!.GetValue<string>()
+            .ShouldBe("#/definitions/ApiResponseOfUserDto");
+        document["definitions"]!["ApiErrorResponse"].ShouldNotBeNull();
+    }
+
+    private static IEnumerable<string> References(JsonNode? node) => node switch
+    {
+        JsonObject obj => obj.SelectMany(p => p.Key == "$ref" && p.Value is JsonValue value
+            ? [value.GetValue<string>()["#/components/schemas/".Length..]]
+            : References(p.Value)),
+        JsonArray array => array.SelectMany(References),
+        _ => [],
+    };
 
     private static JsonObject Responses(JsonObject document, string path, string method = "get") =>
         document["paths"]![path]![method]!["responses"]!.AsObject();

@@ -58,22 +58,11 @@ internal static class SchemaNames
         };
     }
 
-    private static Type? ElementType(Type? type)
-    {
-        if (type is null)
-        {
-            return null;
-        }
-
-        if (type.IsArray)
-        {
-            return type.GetElementType();
-        }
-
-        return type.GetInterfaces().Append(type)
+    // Arrays implement IEnumerable<T> too, so one rule covers T[], List<T> and the other collections.
+    private static Type? ElementType(Type? type) =>
+        type?.GetInterfaces().Append(type)
             .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))
             ?.GetGenericArguments()[0];
-    }
 
     private static Type? ValueType(Type? type) =>
         type?.GetInterfaces().Append(type)

@@ -15,8 +15,8 @@ namespace FS.AspNetCore.ResponseWrapper.Exceptions;
 /// business logic constraints that cannot be expressed through simple data validation.
 /// 
 /// **Expected Error Flow**: Unlike technical exceptions that represent unexpected failures, business
-/// exceptions are anticipated outcomes of business logic evaluation. They are logged at information
-/// level rather than error level to avoid noise in error monitoring systems.
+/// exceptions are anticipated outcomes of business logic evaluation. Like every exception mapped to a 4xx status they
+/// are logged at debug level rather than error level to avoid noise in error monitoring systems.
 /// 
 /// **Client Integration**: The error codes provided by business exceptions enable client applications
 /// to implement sophisticated business rule handling, including context-specific user messaging,
@@ -26,7 +26,8 @@ public class BusinessException : ApplicationExceptionBase
 {
     /// <summary>
     /// Initializes a new instance of the BusinessException class with a specified error message.
-    /// The exception will result in an HTTP 400 Bad Request response with the provided message.
+    /// The exception results in an HTTP 400 response whose <c>message</c> is the configured
+    /// <c>BusinessRuleViolationMessage</c>; the provided message goes into <c>errors</c>.
     /// </summary>
     /// <param name="message">The message that describes the business rule violation.</param>
     public BusinessException(string message) : base(message)

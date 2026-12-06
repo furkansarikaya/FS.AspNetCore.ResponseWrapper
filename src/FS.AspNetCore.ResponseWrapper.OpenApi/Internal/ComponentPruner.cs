@@ -8,7 +8,7 @@ namespace FS.AspNetCore.ResponseWrapper.OpenApi.Internal;
 /// Removes the schema components the generator described only for responses that were replaced by an envelope
 /// (a page type that is now <c>{ items }</c>, the CLR shape of <c>ApiResponse&lt;T&gt;</c> and the metadata types it
 /// pulls in, ProblemDetails once errors are the envelope). Only components reachable from a replaced response and from
-/// nothing else are removed; every other component is left alone.
+/// nothing else are removed; every other component is left alone, and so is everything a kept component references.
 /// </summary>
 internal static partial class ComponentPruner
 {
@@ -19,20 +19,20 @@ internal static partial class ComponentPruner
             return;
         }
 
+        // The document has schemas, so the serialized tree has components.schemas.
         var tree = JsonNode.Parse(Serialize(document))!.AsObject();
-        if (tree["components"] is not JsonObject components || components["schemas"] is not JsonObject schemaNodes)
-        {
-            return;
-        }
-
+        var components = tree["components"]!.AsObject();
+        var schemaNodes = components["schemas"]!.AsObject();
         components.Remove("schemas");
         var edges = schemaNodes.ToDictionary(
             entry => entry.Key,
             entry => References(entry.Value?.ToJsonString() ?? string.Empty),
             StringComparer.Ordinal);
 
-        var reachable = Closure(References(tree.ToJsonString()), edges);
+        // A component that stays keeps what it references, even when no operation references it.
         var candidates = Closure(replaced, edges);
+        var kept = edges.Keys.Where(id => !candidates.Contains(id));
+        var reachable = Closure(References(tree.ToJsonString()).Concat(kept), edges);
         foreach (var id in candidates.Where(id => !reachable.Contains(id)))
         {
             schemas.Remove(id);

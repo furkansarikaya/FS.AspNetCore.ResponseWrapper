@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using NSwag.AspNetCore;
+using NSwag.Generation.AspNetCore;
 
 namespace FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Tests.Infrastructure;
 
@@ -43,7 +44,8 @@ public sealed class NSwagTestApp : IAsyncDisposable
         Action<ResponseWrapperOpenApiOptions>? configureOpenApi = null,
         Action<IServiceCollection>? configureServices = null,
         bool addWrapperToDocument = true,
-        bool registerResponseWrapper = true)
+        bool registerResponseWrapper = true,
+        Action<AspNetCoreOpenApiDocumentGeneratorSettings>? configureDocument = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -67,6 +69,8 @@ public sealed class NSwagTestApp : IAsyncDisposable
             {
                 settings.AddResponseWrapper(services);
             }
+
+            configureDocument?.Invoke(settings);
         });
         configureServices?.Invoke(builder.Services);
 

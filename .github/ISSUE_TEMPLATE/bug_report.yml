@@ -16,6 +16,7 @@ body:
         - FS.AspNetCore.ResponseWrapper.Caching
         - FS.AspNetCore.ResponseWrapper.Extensions
         - FS.AspNetCore.ResponseWrapper.Transformation
+        - FS.AspNetCore.ResponseWrapper.OpenApi
         - FS.AspNetCore.ResponseWrapper.OpenApi.NSwag
         - FS.AspNetCore.ResponseWrapper.OpenApi.Scalar
         - FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle

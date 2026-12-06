@@ -155,8 +155,8 @@ public class ErrorMessageConfiguration
     public string? BusinessRuleViolationMessage { get; set; }
 
     /// <summary>
-    /// Gets or sets the error message displayed when unexpected application errors occur.
-    /// These are typically unhandled exceptions that shouldn't normally happen in production.
+    /// Gets or sets the error message used for <see cref="System.ApplicationException"/> (500). Other unhandled
+    /// exceptions use <see cref="UnexpectedErrorMessage"/>.
     /// </summary>
     /// <value>
     /// Custom application error message, or null to use the default message.

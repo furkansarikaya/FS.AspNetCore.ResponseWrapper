@@ -1,26 +1,42 @@
+# dotnet run --project samples/FS.AspNetCore.ResponseWrapper.Examples   (listens on the Urls in appsettings.json)
+# Problem details instead of the envelope: add  --ResponseWrapper:ErrorFormat=ProblemDetails
 @FS.AspNetCore.ResponseWrapper.Examples_HostAddress = http://localhost:5263
 
-GET {{FS.AspNetCore.ResponseWrapper.Examples_HostAddress}}/weatherforecast/
+### MVC: object with IHasMessage / IHasStatusCode / IHasMetadata
+GET {{FS.AspNetCore.ResponseWrapper.Examples_HostAddress}}/weatherforecast
 Accept: application/json
 
-###
+### MVC: page → data.items + metadata.pagination
+GET {{FS.AspNetCore.ResponseWrapper.Examples_HostAddress}}/weatherforecast/paged?page=2&pageSize=3
+Accept: application/json
 
+### MVC: Result<T> success
+GET {{FS.AspNetCore.ResponseWrapper.Examples_HostAddress}}/weatherforecast/2
+Accept: application/json
+
+### MVC: Result<T> failure (404 FORECAST_NOT_FOUND)
+GET {{FS.AspNetCore.ResponseWrapper.Examples_HostAddress}}/weatherforecast/9
+Accept: application/json
+
+### Exceptions: not-found | business | validation | rule | anything else (500)
+GET {{FS.AspNetCore.ResponseWrapper.Examples_HostAddress}}/weatherforecast/errors/validation
+Accept: application/json
+
+### Minimal API group with .WithResponseWrapper()
 GET {{FS.AspNetCore.ResponseWrapper.Examples_HostAddress}}/minimal/forecasts/
 Accept: application/json
 
-###
-
+### Minimal API typed NotFound → error envelope
 GET {{FS.AspNetCore.ResponseWrapper.Examples_HostAddress}}/minimal/forecasts/9
 Accept: application/json
 
-###
-
-GET {{FS.AspNetCore.ResponseWrapper.Examples_HostAddress}}/minimal/results/2
+### Minimal API endpoint opted out with .SkipResponseWrapper()
+GET {{FS.AspNetCore.ResponseWrapper.Examples_HostAddress}}/minimal/forecasts/raw
 Accept: application/json
 
-###
-
+### Minimal API Result<T>
 GET {{FS.AspNetCore.ResponseWrapper.Examples_HostAddress}}/minimal/results/9
 Accept: application/json
 
-###
+### ExcludedPaths: never wrapped
+GET {{FS.AspNetCore.ResponseWrapper.Examples_HostAddress}}/health

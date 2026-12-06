@@ -2,7 +2,6 @@ using System.Text.Json;
 using FS.AspNetCore.ResponseWrapper.Endpoints;
 using FS.AspNetCore.ResponseWrapper.Errors;
 using FS.AspNetCore.ResponseWrapper.Models;
-using FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Internal;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -19,29 +18,26 @@ using NSwag.Generation.Processors.Contexts;
 using MvcJsonOptions = Microsoft.AspNetCore.Mvc.JsonOptions;
 using HttpJsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
 
-namespace FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Processors;
+namespace FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Internal;
 
 /// <summary>
 /// Rewrites the responses of operations that ResponseWrapper wraps at runtime so the document describes what the
 /// client receives: success payloads become <c>ApiResponseOf{T}</c>, error responses the shared
 /// <c>ApiErrorResponse</c> (or problem details). Decisions are made per operation, from the endpoint metadata
 /// ApiExplorer exposes, with the core's own <see cref="ResponseWrapperEndpoints.IsWrapped(IEnumerable{object}, ResponseWrapperOptions)"/>.
-/// Everything happens while the document is generated; nothing runs per request.
+/// Everything happens while the document is generated; nothing runs per request. Added only by
+/// <c>settings.AddResponseWrapper(services)</c> on ASP.NET Core generator settings, so every context carries an
+/// <c>ApiDescription</c>.
 /// </summary>
-public sealed class ResponseWrapperOperationProcessor(IServiceProvider services) : IOperationProcessor
+internal sealed class ResponseWrapperOperationProcessor(IServiceProvider services) : IOperationProcessor
 {
     private const string ProblemJson = "application/problem+json";
 
-    /// <inheritdoc />
     public bool Process(OperationProcessorContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        if (context is not AspNetCoreOperationProcessorContext { ApiDescription: { } api })
-        {
-            return true;
-        }
-
+        var api = ((AspNetCoreOperationProcessorContext)context).ApiDescription;
         var wrapper = services.GetService<ResponseWrapperOptions>()
             ?? throw new InvalidOperationException(
                 "ResponseWrapper services are not registered. Call services.AddResponseWrapper() before generating the document.");

@@ -73,15 +73,9 @@ app.UseOpenApi();
 app.UseSwaggerUi();
 ```
 
-`settings.AddResponseWrapper(sp)` adds a `ResponseWrapperOperationProcessor` (namespace
-`FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Processors`) to that document's settings once; call it in every
-`AddOpenApiDocument` that should show the envelope. `AddResponseWrapperNSwag()` only registers the options below; without
-it the defaults apply. You can add the processor yourself where you build settings by hand:
-
-```csharp
-builder.Services.AddOpenApiDocument((settings, sp) =>
-    settings.OperationProcessors.Add(new ResponseWrapperOperationProcessor(sp)));
-```
+`settings.AddResponseWrapper(sp)` adds the envelope operation processor and the document processor that removes the
+components replaced responses left behind, once per settings; call it in every `AddOpenApiDocument` that should show the
+envelope. `AddResponseWrapperNSwag()` only registers the options below; without it the defaults apply.
 
 Document generation throws `InvalidOperationException` if `AddResponseWrapper()` was not called.
 

@@ -410,6 +410,8 @@ All three generators now document the same envelope and decide per operation whi
 | Scalar | `ConfigureForResponseWrapper(...)`, `MapScalarWithResponseWrapper(...)` | `services.AddResponseWrapperOpenApi(); app.MapOpenApi(); app.MapResponseWrapperScalar()` |
 | Microsoft.AspNetCore.OpenApi | — | `services.AddResponseWrapperOpenApi()` (new package `FS.AspNetCore.ResponseWrapper.OpenApi`) |
 
+- NSwag's `ResponseWrapperOperationProcessor` is internal: replace `settings.OperationProcessors.Add(new
+  ResponseWrapperOperationProcessor(...))` with `settings.AddResponseWrapper(sp)`.
 - The only option is `ResponseWrapperOpenApiOptions.DocumentServerError` (default `true`). The 10.x flags
   (`AutoWrapResponses`, `IncludeErrorExamples`, `IncludeMetadataSchema`, `ExcludedStatusCodes`, `ShowWrapperInfo`) have
   no replacement: wrapping follows the runtime, and error responses are documented from what endpoints declare.

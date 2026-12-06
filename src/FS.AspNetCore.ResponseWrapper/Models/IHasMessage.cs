@@ -1,32 +1,16 @@
 namespace FS.AspNetCore.ResponseWrapper.Models;
 
 /// <summary>
-/// Defines a contract for objects that contain human-readable messages describing operation outcomes.
-/// This interface enables the ResponseWrapper system to automatically extract and promote
-/// messages from response data to the top-level ApiResponse structure, providing consistent
-/// message communication across all API endpoints.
+/// Supplies the envelope's <c>message</c> from the returned object: when the root object of a wrapped success
+/// response implements this interface, its <see cref="Message"/> becomes <c>ApiResponse&lt;T&gt;.Message</c>.
 /// </summary>
 /// <remarks>
-/// This interface completes the metadata extraction trinity alongside IHasStatusCode and IHasMetadata,
-/// providing a comprehensive and consistent approach to extracting all types of metadata information
-/// from response objects. The interface follows the same lightweight, non-intrusive design pattern
-/// used throughout the ResponseWrapper framework.
-/// 
-/// **Consistent Interface Design**: By implementing IHasMessage, response objects participate in
-/// the same automatic extraction process used for status codes and custom metadata, ensuring
-/// that all metadata types are handled uniformly and predictably.
-/// 
-/// **Message Purpose**: Messages provide human-readable descriptions of operation outcomes that
-/// can be displayed directly to users or used for logging and debugging purposes. Unlike status
-/// codes which are machine-readable, messages are designed for human consumption.
-/// 
-/// **Automatic Promotion**: When the ResponseWrapper filter processes a response, it automatically
-/// checks if the response data implements this interface. If it does, the message is extracted
-/// and promoted to the ApiResponse level, ensuring consistent message availability to API consumers.
-/// 
-/// **Clean Data Separation**: Messages are automatically removed from the business data section
-/// and placed in the appropriate ApiResponse property, maintaining clean separation between
-/// business data and user communication.
+/// <para>
+/// Only the <b>root</b> object is inspected (the value an action or endpoint returns, or the value of a
+/// <c>Result&lt;T&gt;</c>); nested objects and list items are not. The value is <b>copied</b>: the property stays in
+/// <c>data</c> as the serializer writes it (add <c>[JsonIgnore]</c> to keep it out of <c>data</c>). Precedence, highest
+/// first: <c>Result.With*()</c>, <c>IResponseContext</c>, this interface. Applies to success envelopes only.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>

@@ -372,4 +372,74 @@ public sealed class OperationBehaviorTests
 
         second.ShouldBe(first);
     }
+    [Fact]
+    public async Task NoWrappedOperation_Document_GetsNoEnvelopeComponents()
+    {
+        await using var app = await OpenApiTestApp.StartAsync(
+            mapEndpoints: e => e.MapGet("/plain", () => Users.Ada),
+            configureServices: services =>
+            {
+                services.AddOpenApi("plain", o => o.ShouldInclude = d => d.RelativePath == "plain");
+                services.AddResponseWrapperOpenApi();
+            });
+
+        var doc = await app.GetDocumentNodeAsync("plain");
+
+        doc.Ref("/plain", "get", "200").ShouldBe("UserDto");
+        doc.Schemas.Select(s => s.Key).ShouldBe(["UserDto"]);
+    }
+
+    [Fact]
+    public async Task EarlierTransformerRemovedTheResponseSchema_Operation_IsLeftAlone()
+    {
+        await using var app = await OpenApiTestApp.StartAsync(
+            mapTestEndpoints: false,
+            mapEndpoints: e => e.MapGet("/user", () => Users.Ada).WithResponseWrapper(),
+            configureServices: services =>
+            {
+                services.AddOpenApi(o => o.AddOperationTransformer((operation, context, _) =>
+                {
+                    if (context.Description.RelativePath == "user")
+                    {
+                        foreach (var media in operation.Responses!["200"].Content!.Values.OfType<Microsoft.OpenApi.OpenApiMediaType>())
+                        {
+                            media.Schema = null;
+                        }
+                    }
+
+                    return Task.CompletedTask;
+                }));
+                services.AddResponseWrapperOpenApi();
+            });
+
+        var doc = await app.GetDocumentNodeAsync();
+
+        doc.Schema("/user", "get", "200").ShouldBeNull();
+        doc.Responses("/user", "get")["200"]!["content"]!["application/json"].ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task EarlierTransformerRemovedTheResponses_Operation_IsLeftAlone()
+    {
+        await using var app = await OpenApiTestApp.StartAsync(
+            mapTestEndpoints: false,
+            mapEndpoints: e => e.MapGet("/user", () => Users.Ada).WithResponseWrapper(),
+            configureServices: services =>
+            {
+                services.AddOpenApi(o => o.AddOperationTransformer((operation, context, _) =>
+                {
+                    if (context.Description.RelativePath == "user")
+                    {
+                        operation.Responses = null;
+                    }
+
+                    return Task.CompletedTask;
+                }));
+                services.AddResponseWrapperOpenApi();
+            });
+
+        var doc = await app.GetDocumentNodeAsync();
+
+        doc.Responses("/user", "get").ShouldBeEmpty();
+    }
 }

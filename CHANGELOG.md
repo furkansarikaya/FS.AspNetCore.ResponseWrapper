@@ -94,6 +94,9 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
 - Core: `ValidationException(errors, message)` — the message, when given, is the response `message` (ProblemDetails
   `title`) instead of the configured validation message.
 - Core: `ApiResponseWrapperFilter` and `PaginationDetectionHelper` are internal.
+- Core: startup validation (`ValidateOnStart`) also rejects a `null` `ResponseEnrichers`, `MetadataProviders` or
+  `ResponseTransformers` list or a `null` entry in one, which failed every wrapped request with a
+  `NullReferenceException`.
 - Transformation: masking is a System.Text.Json contract modifier — it covers nested objects, collections and records,
   inside and outside the envelope, in MVC and Minimal APIs. `[Mask]` on a non-string property throws.
 - Transformation: field selection works on the serialized JSON, matches serialized names case-insensitively, keeps
@@ -107,6 +110,9 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
 - OpenAPI: wrapping is decided per operation with `ResponseWrapperEndpoints.IsWrapped` and `GetPageItemType`, the
   rules the runtime uses. Scalar is built on the OpenApi package and Scalar.AspNetCore 3.4.3; Swashbuckle.AspNetCore
   11.0.1; NSwag.AspNetCore 14.8.0.
+- OpenAPI: NSwag's `ResponseWrapperOperationProcessor` (namespace `FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Processors`)
+  is internal, like the Swashbuckle and Microsoft.AspNetCore.OpenApi transformers. `settings.AddResponseWrapper(sp)`
+  registers it together with the document processor that removes replaced components; added alone, it left them behind.
 
 ### Removed
 
@@ -198,6 +204,17 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
   the `metadata.additional` values of the client that filled the cache (its IP address, user agent, echoed headers) to
   every other client. The cache key now varies on those request values (the IP address hashed), so each client only
   gets an entry built from its own values.
+- OpenAPI (NSwag): with `DefaultResponseReferenceTypeNullHandling = Null`, response schemas are `oneOf` wrappers; the
+  generator's own `ApiResponseOf…` components behind them were kept while the metadata components they referenced were
+  removed, so generating the document threw and the document endpoint answered 500. Wrapped schemas are now followed.
+- OpenAPI (all three packages): a replaced component (page type, CLR envelope, problem details) that a remaining
+  component still referenced was removed when no operation referenced it, leaving a dangling `$ref`; components that
+  stay now keep everything they reference.
+- XML docs of `ApiResponse<T>`, `ResponseMetadata`, `IHasMessage`, `IHasStatusCode`, `IHasMetadata`, `QueryMetadata`,
+  `IResponseEnricher`, `IMetadataProvider`, `IResponseTransformer`, `Error`, `ErrorMessageConfiguration`,
+  `BusinessException`, `NotFoundException` and `ValidationException` described 10.x behaviour (values removed from
+  `data`, enrichers on error envelopes, `null` transformer results, empty `errors` lists, GUID request ids, codes and
+  messages the registry does not produce).
 - `WrapOnlyApiControllers = false` also wrapped Razor pages: a page handler's `NotFound()` or `ObjectResult` became a
   JSON envelope and a page exception an error envelope. Razor pages are never wrapped; their exceptions get RFC 9457
   ProblemDetails, and `ResponseWrapperEndpoints.IsWrapped` returns `false` for them.

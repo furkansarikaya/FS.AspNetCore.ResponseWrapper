@@ -90,6 +90,14 @@ public sealed class SchemaNamesTests
             .ShouldBe("ListOfInt64");
 
     [Fact]
+    public void Of_ArrayOfPrimitiveWithClrType_ReturnsListOfClrTypeName() =>
+        SchemaNames.Of(
+                new JsonSchema { Type = JsonObjectType.Array, Item = new JsonSchema { Type = JsonObjectType.Integer } },
+                Document,
+                typeof(short[]))
+            .ShouldBe("ListOfInt16");
+
+    [Fact]
     public void Of_DictionaryOfPrimitiveWithClrType_ReturnsDictionaryOfClrTypeName() =>
         SchemaNames.Of(
                 new JsonSchema { Type = JsonObjectType.Object, AdditionalPropertiesSchema = new JsonSchema { Type = JsonObjectType.Integer } },

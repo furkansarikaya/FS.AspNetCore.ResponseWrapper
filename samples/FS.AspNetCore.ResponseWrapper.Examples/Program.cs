@@ -1,10 +1,8 @@
 using FS.AspNetCore.ResponseWrapper;
 using FS.AspNetCore.ResponseWrapper.Examples;
-using Microsoft.AspNetCore.Mvc;
+using FS.AspNetCore.ResponseWrapper.Models;
 
 var builder = WebApplication.CreateBuilder(args);
-
-// Add services to the container.
 
 builder.Services.AddControllers();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
@@ -12,30 +10,31 @@ builder.Services.AddOpenApi();
 
 builder.Services.AddResponseWrapper(options =>
 {
-    options.EnableQueryStatistics = builder.Environment.EnvironmentName != "Production";
+    options.EnableQueryStatistics = builder.Environment.IsDevelopment();
 
-    // Exclude specific paths from wrapping
-    options.ExcludedPaths = ["/health", "/metrics", "/swagger"];
+    // Paths that are never wrapped.
+    options.ExcludedPaths = ["/health"];
 
-    // Exclude specific result types from wrapping
-    options.ExcludedTypes = [typeof(FileResult), typeof(RedirectResult)];
+    // "ResponseWrapper:ErrorFormat": "ProblemDetails" (appsettings or --ResponseWrapper:ErrorFormat=ProblemDetails)
+    // writes errors as RFC 9457 problem details instead of the envelope.
+    options.ErrorFormat = builder.Configuration.GetValue("ResponseWrapper:ErrorFormat", ErrorResponseFormat.Envelope);
+
+    // An application exception: 422, its own message shown to the client, its own code.
+    options.MapException<BusinessRuleValidationException>(StatusCodes.Status422UnprocessableEntity, exposeMessage: true);
 });
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+// ResponseWrapper's IExceptionHandler turns exceptions into error envelopes (or problem details).
+app.UseExceptionHandler();
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 }
 
-app.UseExceptionHandler();
-
-app.UseHttpsRedirection();
-
-app.UseAuthorization();
-
 app.MapControllers();
 app.MapMinimalApiExamples();
+app.MapGet("/health", () => "ok");
 
 app.Run();

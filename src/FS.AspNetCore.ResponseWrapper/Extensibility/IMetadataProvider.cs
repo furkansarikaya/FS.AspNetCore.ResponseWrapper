@@ -34,8 +34,9 @@ namespace FS.AspNetCore.ResponseWrapper.Extensibility;
 /// <para><strong>Execution Timing:</strong></para>
 /// <para>
 /// Metadata providers are invoked while the envelope's metadata is built, which occurs
-/// after action execution completes but before enrichers run. This means providers can access
-/// the final response data but cannot add HTTP headers (use <see cref="IResponseEnricher"/> for headers).
+/// after action execution completes but before enrichers run. Providers receive only the
+/// <see cref="Microsoft.AspNetCore.Http.HttpContext"/>, not the response data, and should not add HTTP headers
+/// (use <see cref="IResponseEnricher"/> for headers).
 /// </para>
 ///
 /// <para><strong>Thread Safety:</strong></para>

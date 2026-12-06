@@ -32,7 +32,8 @@ namespace FS.AspNetCore.ResponseWrapper.Models;
 /// succeeded. The Success boolean provides an immediate, unambiguous indicator that doesn't require
 /// parsing HTTP status codes or examining data structures.
 /// 
-/// The class is automatically applied by the ApiResponseWrapperFilter, which means developers can
+/// ResponseWrapper builds it for MVC actions, Minimal API endpoints with <c>.WithResponseWrapper()</c>, <c>Result</c>
+/// values and the exception handler, which means developers can
 /// focus on returning their business data while the framework handles the consistent wrapping.
 /// This separation of concerns keeps controller code clean while ensuring API consistency.
 /// </remarks>
@@ -85,9 +86,9 @@ public class ApiResponse<T>
     /// could be a single object, a collection, or even null for operations that don't return
     /// data (like delete operations that only confirm completion).
     /// 
-    /// **When Success is false**: The Data property will be null, and the Errors collection
-    /// will contain information about what went wrong. This separation ensures that error
-    /// responses don't contain partial or invalid data that might confuse clients.
+    /// **When Success is false**: The Errors collection describes what went wrong. Data is usually null; it holds
+    /// the body of an MVC error result that is neither a message nor problem details (for example
+    /// <c>Conflict(existingOrder)</c>), which is kept as data.
     /// 
     /// **Type Safety**: The generic type T ensures compile-time type safety for strongly-typed
     /// clients while maintaining flexibility for different kinds of operations. The same
@@ -138,8 +139,8 @@ public class ApiResponse<T>
     /// violations, or other issues that prevented successful completion of the request.
     /// </summary>
     /// <value>
-    /// A list of error messages describing specific issues that occurred. For successful operations,
-    /// this collection will be empty. For failed operations, it contains detailed error information
+    /// A list of error messages describing specific issues that occurred. For successful operations it is
+    /// <c>null</c> and the <c>errors</c> field is omitted. For failed operations, it contains detailed error information
     /// that can help API consumers understand and resolve the issues.
     /// </value>
     /// <remarks>
@@ -163,9 +164,8 @@ public class ApiResponse<T>
     /// relevant error information to users. For form-based interfaces, specific validation errors
     /// can be associated with their corresponding input fields.
     /// 
-    /// **Empty Collection Pattern**: For successful operations, this collection remains empty rather
-    /// than being null, which simplifies client-side processing by eliminating null checks before
-    /// iteration.
+    /// **Successful operations**: the collection is <c>null</c> and the field is not written, so clients should treat
+    /// a missing <c>errors</c> field as "no errors".
     /// </remarks>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? Errors { get; set; }
@@ -183,8 +183,8 @@ public class ApiResponse<T>
     /// and other diagnostic information that supports monitoring, debugging, and analytics.
     /// </summary>
     /// <value>
-    /// A ResponseMetadata object containing detailed information about the request processing,
-    /// or null if metadata collection is disabled in the ResponseWrapper configuration.
+    /// A ResponseMetadata object containing detailed information about the request processing. ResponseWrapper
+    /// always sets it; individual fields are switched on or off by the options.
     /// This metadata is particularly valuable for performance monitoring and distributed tracing.
     /// </value>
     /// <remarks>
@@ -266,9 +266,8 @@ public class ApiResponse<T>
     /// properly configured success responses while ensuring consistency across the application.
     /// Here's how to think about its usage:
     /// 
-    /// **Automatic Configuration**: The method automatically sets Success to true and ensures the
-    /// Errors collection remains empty, eliminating the possibility of accidentally creating
-    /// inconsistent response states.
+    /// **Automatic Configuration**: The method sets Success to true and leaves Errors <c>null</c> (not written),
+    /// eliminating the possibility of accidentally creating inconsistent response states.
     /// 
     /// **Data-First Design**: By requiring the data parameter, the method encourages developers
     /// to think about what value they're providing to API consumers, promoting better API design.

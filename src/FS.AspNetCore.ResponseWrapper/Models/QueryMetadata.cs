@@ -28,9 +28,10 @@ namespace FS.AspNetCore.ResponseWrapper.Models;
 /// environments for optimization work, teams should consider whether to include them in production
 /// responses based on security and performance considerations.
 /// 
-/// **Integration Requirements**: This metadata is populated through database interceptors and
-/// requires coordination between the ResponseWrapper system and the data access layer to capture
-/// accurate statistics.
+/// **Integration Requirements**: ResponseWrapper does not measure queries. With
+/// <c>ResponseWrapperOptions.EnableQueryStatistics</c> on, it reads an <c>IDictionary&lt;string, object&gt;</c> that the
+/// application stores in <c>HttpContext.Items["QueryStats"]</c> (keys <c>QueriesCount</c>, <c>ExecutionTimeMs</c>,
+/// <c>CacheHits</c>, <c>CacheMisses</c>, <c>ExecutedQueries</c>), for example from an EF Core interceptor.
 /// </remarks>
 public class QueryMetadata
 {

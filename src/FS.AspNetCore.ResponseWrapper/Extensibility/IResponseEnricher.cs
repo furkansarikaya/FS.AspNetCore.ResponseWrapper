@@ -13,7 +13,7 @@ namespace FS.AspNetCore.ResponseWrapper.Extensibility;
 /// The IResponseEnricher interface provides an extensibility point in the ResponseWrapper
 /// pipeline, allowing applications to enhance responses after the core wrapping logic has
 /// completed but before the response is sent to the client. Enrichers are registered with
-/// <c>options.ResponseEnrichers.Add(...)</c> and run for success and error envelopes alike.
+/// <c>options.ResponseEnrichers.Add(...)</c> and run for success envelopes only; error envelopes are not enriched.
 /// </para>
 ///
 /// <para><strong>Execution Order:</strong></para>

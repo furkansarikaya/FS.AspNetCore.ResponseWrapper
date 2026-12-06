@@ -55,6 +55,24 @@ internal sealed class ResponseWrapperOptionsValidator : IValidateOptions<Respons
             failures.Add("ExcludedTypes must not contain null.");
         }
 
+        // Hooks run on every wrapped request; a null list or entry would fail each of them instead of startup.
+        CheckHooks(options.ResponseEnrichers, nameof(ResponseWrapperOptions.ResponseEnrichers), failures);
+        CheckHooks(options.MetadataProviders, nameof(ResponseWrapperOptions.MetadataProviders), failures);
+        CheckHooks(options.ResponseTransformers, nameof(ResponseWrapperOptions.ResponseTransformers), failures);
+
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
+    }
+
+    private static void CheckHooks<T>(List<T>? hooks, string name, List<string> failures)
+        where T : class
+    {
+        if (hooks is null)
+        {
+            failures.Add($"{name} must not be null.");
+        }
+        else if (hooks.Contains(null!))
+        {
+            failures.Add($"{name} must not contain null.");
+        }
     }
 }

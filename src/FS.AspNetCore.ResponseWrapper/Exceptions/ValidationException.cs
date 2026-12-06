@@ -59,9 +59,10 @@ public class ValidationException : ApplicationExceptionBase
     }
 
     /// <summary>
-    /// Initializes a new instance of the ValidationException class with a custom validation error message.
+    /// Initializes a new instance of the ValidationException class without field errors. The response <c>message</c>
+    /// is the configured validation message; <paramref name="message"/> goes into <c>errors</c>.
     /// </summary>
-    /// <param name="message">The custom validation error message.</param>
+    /// <param name="message">The validation error detail.</param>
     public ValidationException(string message) : base(message, "VALIDATION_ERROR")
     {
         Errors = new Dictionary<string, string[]>(StringComparer.Ordinal);

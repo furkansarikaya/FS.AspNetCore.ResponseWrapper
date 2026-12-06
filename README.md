@@ -375,8 +375,10 @@ Overhead per request (wrapped request minus the same request unwrapped):
 
 A `Result` failure costs about half of a thrown exception (MVC: 13.4 µs vs 28.6 µs per request).
 
-How these were measured: BenchmarkDotNet, short job, .NET 11, full requests through `TestServer` with and without the
-wrapper, allocations from `MemoryDiagnoser`. Per-type work is built once and cached; nothing is reflected per request.
+How these were measured: BenchmarkDotNet, short job, .NET 11, full requests through `TestServer`, allocations from
+`MemoryDiagnoser`. The unwrapped baseline runs in the same application: MVC actions on a path in `ExcludedPaths` (the
+MVC filter still records the request, so that small cost is in both numbers) and a Minimal API endpoint without
+`.WithResponseWrapper()`. Per-type work is built once and cached; nothing is reflected per request.
 The benchmark project is in
 [`benchmarks/`](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/tree/main/benchmarks); run it with
 `dotnet run -c Release --project benchmarks/FS.AspNetCore.ResponseWrapper.Benchmarks -- --filter '*' --job short`.

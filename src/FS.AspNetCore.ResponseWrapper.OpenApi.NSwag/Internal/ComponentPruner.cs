@@ -12,7 +12,8 @@ namespace FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Internal;
 /// Removes the schema components the generator described only for responses that were replaced by an envelope
 /// (a page type that is now <c>{ items }</c>, the CLR shape of <c>ApiResponse&lt;T&gt;</c> and the metadata types it
 /// pulls in, ProblemDetails once errors are the envelope). Only components reachable from a replaced response and from
-/// nothing else are removed; every other component is left alone. Runs as a document processor, after every operation.
+/// nothing else are removed; every other component is left alone, and so is everything a kept component references.
+/// Runs as a document processor, after every operation.
 /// </summary>
 internal sealed partial class ComponentPruner : IDocumentProcessor
 {
@@ -50,23 +51,29 @@ internal sealed partial class ComponentPruner : IDocumentProcessor
             entry => References(entry.Value?.ToJsonString() ?? string.Empty),
             StringComparer.Ordinal);
 
-        var reachable = Closure(References(tree.ToJsonString()), edges);
-        foreach (var id in Closure(roots, edges).Where(id => !reachable.Contains(id)))
+        // A component that stays keeps what it references, even when no operation references it.
+        var candidates = Closure(roots, edges);
+        var kept = edges.Keys.Where(id => !candidates.Contains(id));
+        var reachable = Closure(References(tree.ToJsonString()).Concat(kept), edges);
+        foreach (var id in candidates.Where(id => !reachable.Contains(id)))
         {
             document.Definitions.Remove(id);
         }
     }
 
+    /// <summary>
+    /// Component names of a replaced response schema: the schema itself, its array item, and the members of a
+    /// <c>oneOf</c>/<c>allOf</c> wrapper (how NJsonSchema writes a nullable reference), each followed to its reference.
+    /// </summary>
     private static IEnumerable<string> IdsOf(JsonSchema schema, OpenApiDocument document)
     {
-        foreach (var candidate in new[] { schema, schema.Item })
+        var targets = new[] { schema, schema.Item }
+            .Concat(schema.OneOf)
+            .Concat(schema.AllOf)
+            .Select(candidate => candidate?.Reference ?? candidate)
+            .OfType<JsonSchema>();
+        foreach (var target in targets)
         {
-            var target = candidate?.Reference ?? candidate;
-            if (target is null)
-            {
-                continue;
-            }
-
             foreach (var (name, definition) in document.Definitions)
             {
                 if (ReferenceEquals(definition, target))

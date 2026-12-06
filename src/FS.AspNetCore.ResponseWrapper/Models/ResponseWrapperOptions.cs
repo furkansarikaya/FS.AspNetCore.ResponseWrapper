@@ -84,7 +84,10 @@ public class ResponseWrapperOptions
     /// <summary>Result types or data types that are never wrapped (assignable types match too).</summary>
     public Type[] ExcludedTypes { get; set; } = [];
 
-    /// <summary>Value of <c>metadata.version</c> when the request carries no <c>X-API-Version</c> header. Default: <c>1.0</c>.</summary>
+    /// <summary>
+    /// Value of <c>metadata.version</c> when the request carries no valid <c>X-API-Version</c> header or <c>version</c>
+    /// query parameter. Default: <c>1.0</c>.
+    /// </summary>
     public string DefaultApiVersion { get; set; } = "1.0";
 
     /// <summary>Adds the client IP address to <c>metadata.additional.clientIp</c>. Personal data; default: <c>false</c>.</summary>
