@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
 
 namespace FS.AspNetCore.ResponseWrapper.Filters;
 
@@ -41,7 +42,9 @@ public class CustomExportResult(byte[] data, string fileName, string contentType
     {
         var response = context.HttpContext.Response;
         response.ContentType = contentType;
-        response.Headers.Add("Content-Disposition", $"attachment; filename={fileName}");
+        var disposition = new ContentDispositionHeaderValue("attachment");
+        disposition.SetHttpFileName(fileName);
+        response.Headers.ContentDisposition = disposition.ToString();
         await response.Body.WriteAsync(data);
     }
 }

@@ -56,7 +56,7 @@ public sealed class UsersController : ControllerBase
     public IActionResult RedirectAway() => Redirect("https://example.com/");
 
     [HttpGet("no-content")]
-    public IActionResult Empty() => NoContent();
+    public new IActionResult Empty() => NoContent();
 
     [HttpGet("string")]
     public string Text() => "plain";

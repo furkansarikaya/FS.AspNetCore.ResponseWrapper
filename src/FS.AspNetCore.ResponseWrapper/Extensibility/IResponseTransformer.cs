@@ -122,7 +122,7 @@ public interface IResponseTransformer
     /// Check for interface implementation: <c>typeof(ITransformable).IsAssignableFrom(responseType)</c>
     /// </description></item>
     /// <item><description>
-    /// Check for generic types: <c>responseType.IsGenericType && responseType.GetGenericTypeDefinition() == typeof(List&lt;&gt;)</c>
+    /// Check for generic types: <c>responseType.IsGenericType &amp;&amp; responseType.GetGenericTypeDefinition() == typeof(List&lt;&gt;)</c>
     /// </description></item>
     /// <item><description>
     /// Exclude specific types: <c>responseType != typeof(FileResult)</c>

@@ -36,7 +36,7 @@ public sealed class RuntimeAgreementTests
         using var response = await app.Client.SendAsync(request, TestContext.Current.CancellationToken);
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!.AsObject();
 
-        response.StatusCode.ShouldBe((System.Net.HttpStatusCode)int.Parse(status));
+        response.StatusCode.ShouldBe((System.Net.HttpStatusCode)int.Parse(status, System.Globalization.CultureInfo.InvariantCulture));
         var documented = ResponseSchema(document, docPath, method.ToLowerInvariant(), status);
         AssertAgrees(body, documented, document, "$");
     }
