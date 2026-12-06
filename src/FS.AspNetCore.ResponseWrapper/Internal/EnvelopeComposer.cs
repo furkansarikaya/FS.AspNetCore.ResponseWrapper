@@ -79,6 +79,7 @@ internal sealed class EnvelopeComposer(
         await plan.Enrich(envelope, Enrichers, httpContext, logger);
 
         (responseContext as ResponseContext)?.Complete();
+        ResponseTelemetry.RecordSuccess(httpContext, _options);
         Log.Wrapped(logger, parts.Metadata.RequestId ?? string.Empty, plan.DataTypeName);
         return envelope;
     }
@@ -108,6 +109,7 @@ internal sealed class EnvelopeComposer(
             Metadata: await metadataBuilder.BuildAsync(httpContext, null, null, overrides?.Metadata, null));
 
         (httpContext.RequestServices.GetService<IResponseContext>() as ResponseContext)?.Complete();
+        ResponseTelemetry.RecordError(httpContext, error, _options);
         return GetPlan(data?.GetType() ?? typeof(object)).Create(parts);
     }
 

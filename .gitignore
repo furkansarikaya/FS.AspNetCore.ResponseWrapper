@@ -575,3 +575,6 @@ package-analysis/
 benchmark-results/
 perf-results/
 coverage-reports/
+
+# BenchmarkDotNet 0.16 run files
+.bdn/

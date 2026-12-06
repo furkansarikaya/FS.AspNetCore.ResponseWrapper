@@ -1,21 +1,32 @@
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using FS.AspNetCore.ResponseWrapper.Endpoints;
+using FS.AspNetCore.ResponseWrapper.Internal;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 
 namespace FS.AspNetCore.ResponseWrapper.Errors;
 
 /// <summary>
 /// Outcome of an operation that returns a value: either a value or an <see cref="Errors.Error"/>, without throwing.
-/// Returned from an MVC action it becomes the response envelope: success → <c>data</c>; failure → error envelope
-/// with the status of the error.
+/// Returned from an MVC action or a minimal API endpoint (with or without <c>.WithResponseWrapper()</c>) it becomes
+/// the response envelope: success → <c>data</c>; failure → error response with the status of the error.
 /// </summary>
 /// <remarks>
 /// Instances are immutable; every <c>With*</c> method returns a new instance. Envelope fields set with
 /// <c>With*</c> take precedence over <c>IResponseContext</c> and over <c>IHas*</c> on the value.
+/// For OpenAPI, endpoints returning it declare a 200 response of <typeparamref name="T"/> and carry
+/// <see cref="ResponseWrapperEndpointMetadata"/>; OpenAPI integrations wrap that type in the envelope.
+/// Writing it requires <c>services.AddResponseWrapper()</c>.
 /// </remarks>
 /// <typeparam name="T">Type of the value.</typeparam>
 [SuppressMessage("Design", "CA1000:Do not declare static members on generic types",
     Justification = "Result<T>.Success/Failure is the conventional factory shape of the Result pattern.")]
-public sealed class Result<T> : IResultEnvelope
+public sealed class Result<T> : IResultEnvelope, IResult, IConvertToActionResult, IEndpointMetadataProvider
 {
     private readonly T? _value;
     private readonly Error? _error;
@@ -131,6 +142,20 @@ public sealed class Result<T> : IResultEnvelope
         return IsSuccess ? bind(_value!) : Result<TOut>.Create(default, _error, _overrides);
     }
 
+    /// <summary>Writes the envelope (or error response) when a minimal API endpoint returns this result.</summary>
+    Task IResult.ExecuteAsync(HttpContext httpContext) => ResultResponseWriter.ExecuteAsync(httpContext, this);
+
+    /// <summary>MVC actions: an <see cref="ObjectResult"/> the ResponseWrapper filter unwraps (content negotiation applies).</summary>
+    IActionResult IConvertToActionResult.Convert() => new ObjectResult(this) { DeclaredType = typeof(Result<T>) };
+
+    /// <summary>Declares a 200 <typeparamref name="T"/> response and marks the endpoint as wrapped.</summary>
+    static void IEndpointMetadataProvider.PopulateMetadata(MethodInfo method, EndpointBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Metadata.Add(ResponseWrapperEndpointMetadata.Instance);
+        builder.Metadata.Add(new ProducesResponseTypeMetadata(StatusCodes.Status200OK, typeof(T), ["application/json"]));
+    }
+
     internal static Result<T> Create(T? value, Error? error, EnvelopeOverrides overrides) => new(value, error, overrides);
 
     private Result<T> With(EnvelopeOverrides overrides) => new(_value, _error, overrides);
@@ -138,10 +163,11 @@ public sealed class Result<T> : IResultEnvelope
 
 /// <summary>
 /// Outcome of an operation without a value: success or an <see cref="Errors.Error"/>, without throwing.
-/// Returned from an MVC action, success becomes an envelope with <c>data: null</c> (200 unless
-/// <see cref="WithHttpStatus"/>), failure an error envelope.
+/// Returned from an MVC action or a minimal API endpoint, success becomes an envelope with <c>data: null</c>
+/// (200 unless <see cref="WithHttpStatus"/>), failure an error response.
 /// </summary>
-public sealed class Result : IResultEnvelope
+/// <remarks>Writing it requires <c>services.AddResponseWrapper()</c>.</remarks>
+public sealed class Result : IResultEnvelope, IResult, IConvertToActionResult, IEndpointMetadataProvider
 {
     private static readonly Result SuccessInstance = new(null, EnvelopeOverrides.None);
 
@@ -252,6 +278,19 @@ public sealed class Result : IResultEnvelope
     {
         ArgumentNullException.ThrowIfNull(bind);
         return IsSuccess ? bind() : Result<TOut>.Create(default, _error, _overrides);
+    }
+
+    /// <summary>Writes the envelope (or error response) when a minimal API endpoint returns this result.</summary>
+    Task IResult.ExecuteAsync(HttpContext httpContext) => ResultResponseWriter.ExecuteAsync(httpContext, this);
+
+    /// <summary>MVC actions: an <see cref="ObjectResult"/> the ResponseWrapper filter unwraps.</summary>
+    IActionResult IConvertToActionResult.Convert() => new ObjectResult(this) { DeclaredType = typeof(Result) };
+
+    /// <summary>Marks the endpoint as wrapped; the response has no data type to declare.</summary>
+    static void IEndpointMetadataProvider.PopulateMetadata(MethodInfo method, EndpointBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Metadata.Add(ResponseWrapperEndpointMetadata.Instance);
     }
 
     private Result With(EnvelopeOverrides overrides) => new(_error, overrides);

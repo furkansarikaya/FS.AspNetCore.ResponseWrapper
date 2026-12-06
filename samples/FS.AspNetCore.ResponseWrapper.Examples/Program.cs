@@ -1,4 +1,5 @@
 using FS.AspNetCore.ResponseWrapper;
+using FS.AspNetCore.ResponseWrapper.Examples;
 using Microsoft.AspNetCore.Mvc;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -35,5 +36,6 @@ app.UseHttpsRedirection();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapMinimalApiExamples();
 
 app.Run();

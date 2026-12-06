@@ -4,3 +4,23 @@ GET {{FS.AspNetCore.ResponseWrapper.Examples_HostAddress}}/weatherforecast/
 Accept: application/json
 
 ###
+
+GET {{FS.AspNetCore.ResponseWrapper.Examples_HostAddress}}/minimal/forecasts/
+Accept: application/json
+
+###
+
+GET {{FS.AspNetCore.ResponseWrapper.Examples_HostAddress}}/minimal/forecasts/9
+Accept: application/json
+
+###
+
+GET {{FS.AspNetCore.ResponseWrapper.Examples_HostAddress}}/minimal/results/2
+Accept: application/json
+
+###
+
+GET {{FS.AspNetCore.ResponseWrapper.Examples_HostAddress}}/minimal/results/9
+Accept: application/json
+
+###

@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using FS.AspNetCore.ResponseWrapper.Errors;
 using FS.AspNetCore.ResponseWrapper.Exceptions;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 
@@ -12,22 +14,30 @@ namespace FS.AspNetCore.ResponseWrapper.Internal;
 /// Turns exceptions, <see cref="Error"/>s and bare error statuses into one <see cref="ErrorDescriptor"/> shape.
 /// Exceptions resolve through <see cref="ResponseWrapperOptions.ExceptionMappings"/> by walking the type
 /// hierarchy (most derived registration wins); the resolution is cached per exception type.
+/// Every descriptor also carries the <c>error.type</c> telemetry values: the span value may be any exception type,
+/// the metric value is bounded by the registry (registered type, <see cref="ErrorType"/> name, status code or
+/// <c>_OTHER</c>).
 /// </summary>
 internal sealed class ErrorRegistry(IOptions<ResponseWrapperOptions> options, ErrorMessageConfiguration messages)
 {
     private const string ExposeMessageKey = "ExposeMessage";
     private const string ErrorCodeKey = "ErrorCode";
 
+    /// <summary>Metric <c>error.type</c> of exceptions without a registration (OpenTelemetry convention).</summary>
+    internal const string OtherErrorType = "_OTHER";
+
     private readonly ResponseWrapperOptions _options = options.Value;
-    private readonly ConcurrentDictionary<Type, ResponseWrapperOptions.ExceptionMapping?> _resolved = new();
+    private readonly ConcurrentDictionary<Type, ExceptionRegistration> _resolved = new();
 
     public ErrorDescriptor Describe(Exception exception)
     {
         ArgumentNullException.ThrowIfNull(exception);
 
-        var mapping = Resolve(exception.GetType());
+        var (registeredType, mapping) = ResolveRegistration(exception.GetType());
         var status = mapping is null ? StatusCodes.Status500InternalServerError : mapping.StatusOf?.Invoke(exception) ?? mapping.HttpStatus;
         var code = OwnCode(exception) ?? mapping?.Code ?? DefaultCode(status);
+        var errorType = exception.GetType().FullName ?? exception.GetType().Name;
+        var metricErrorType = registeredType?.FullName ?? OtherErrorType;
 
         if (exception.Data[ExposeMessageKey] is true)
         {
@@ -36,7 +46,11 @@ internal sealed class ErrorRegistry(IOptions<ResponseWrapperOptions> options, Er
                 code,
                 exception.Message,
                 [exception.Message],
-                ValidationErrors: null);
+                ValidationErrors: null)
+            {
+                ErrorType = errorType,
+                MetricErrorType = metricErrorType,
+            };
         }
 
         var validationErrors = NonEmpty(mapping?.ValidationErrors?.Invoke(exception));
@@ -57,7 +71,11 @@ internal sealed class ErrorRegistry(IOptions<ResponseWrapperOptions> options, Er
         var errors = Flatten(validationErrors)
             ?? (mapping is { ExposeMessage: true } or { DetailInErrors: true } ? [exception.Message] : [message]);
 
-        return new ErrorDescriptor(status, code, message, errors, validationErrors);
+        return new ErrorDescriptor(status, code, message, errors, validationErrors)
+        {
+            ErrorType = errorType,
+            MetricErrorType = metricErrorType,
+        };
     }
 
     public ErrorDescriptor Describe(Error error)
@@ -71,7 +89,12 @@ internal sealed class ErrorRegistry(IOptions<ResponseWrapperOptions> options, Er
             ?? (error.Type == ErrorType.Validation ? messages.GetValidationErrorMessage() : MessageForStatus(status));
 
         var validationErrors = NonEmpty(error.ValidationErrors);
-        return new ErrorDescriptor(status, code, message, Flatten(validationErrors) ?? [message], validationErrors);
+        var errorType = error.Type.ToString();
+        return new ErrorDescriptor(status, code, message, Flatten(validationErrors) ?? [message], validationErrors)
+        {
+            ErrorType = errorType,
+            MetricErrorType = errorType,
+        };
     }
 
     /// <summary>Describes an error result produced without an exception or <see cref="Error"/> (MVC 4xx/5xx results).</summary>
@@ -80,22 +103,59 @@ internal sealed class ErrorRegistry(IOptions<ResponseWrapperOptions> options, Er
         validationErrors = NonEmpty(validationErrors);
         var code = validationErrors is null ? DefaultCode(status) : _options.ErrorTypeMappings[ErrorType.Validation].Code;
         message ??= validationErrors is not null ? messages.GetValidationErrorMessage() : MessageForStatus(status);
-        return new ErrorDescriptor(status, code, message, Flatten(validationErrors) ?? [message], validationErrors);
+        var errorType = status.ToString(CultureInfo.InvariantCulture);
+        return new ErrorDescriptor(status, code, message, Flatten(validationErrors) ?? [message], validationErrors)
+        {
+            ErrorType = errorType,
+            MetricErrorType = errorType,
+        };
     }
 
-    internal ResponseWrapperOptions.ExceptionMapping? Resolve(Type exceptionType) =>
+    /// <summary>
+    /// Describes the body of an error result (MVC <c>ObjectResult</c> or a minimal API typed result) with status
+    /// <paramref name="status"/>: a validation problem gives field errors; a problem gives its detail (or title) as
+    /// the message; a string is the message; any other object is not an error description and is returned in
+    /// <paramref name="data"/> to be kept as the envelope's <c>data</c>.
+    /// </summary>
+    public ErrorDescriptor DescribeResult(int status, object? body, out object? data)
+    {
+        data = null;
+        switch (body)
+        {
+            case HttpValidationProblemDetails problem:
+                // The framework title is generic; the configured validation message is used unless Detail is set.
+                return DescribeStatus(status, problem.Detail, AsReadOnly(problem.Errors));
+            case ProblemDetails problem:
+                return DescribeStatus(status, problem.Detail ?? problem.Title, null);
+            case string message:
+                return DescribeStatus(status, message, null);
+            case null:
+                return DescribeStatus(status, null, null);
+            default:
+                data = body;
+                return DescribeStatus(status, null, null);
+        }
+    }
+
+    internal ResponseWrapperOptions.ExceptionMapping? Resolve(Type exceptionType) => ResolveRegistration(exceptionType).Mapping;
+
+    /// <summary>The registration that applies to <paramref name="exceptionType"/> and the type it was registered for.</summary>
+    private ExceptionRegistration ResolveRegistration(Type exceptionType) =>
         _resolved.GetOrAdd(exceptionType, static (type, mappings) =>
         {
             for (var current = type; current is not null; current = current.BaseType)
             {
                 if (mappings.TryGetValue(current, out var mapping))
                 {
-                    return mapping;
+                    return new ExceptionRegistration(current, mapping);
                 }
             }
 
-            return null;
+            return new ExceptionRegistration(null, null);
         }, _options.ExceptionMappings);
+
+    private static IReadOnlyDictionary<string, string[]>? AsReadOnly(IDictionary<string, string[]> errors) =>
+        errors.Count == 0 ? null : errors as IReadOnlyDictionary<string, string[]> ?? new Dictionary<string, string[]>(errors);
 
     private static string? OwnCode(Exception exception)
     {
@@ -165,4 +225,17 @@ internal sealed record ErrorDescriptor(
     string Code,
     string Message,
     IReadOnlyList<string> Errors,
-    IReadOnlyDictionary<string, string[]>? ValidationErrors);
+    IReadOnlyDictionary<string, string[]>? ValidationErrors)
+{
+    /// <summary>Span <c>error.type</c>: the exception type, <see cref="Errors.ErrorType"/> name or status code.</summary>
+    public string ErrorType { get; init; } = ErrorRegistry.OtherErrorType;
+
+    /// <summary>
+    /// Metric <c>error.type</c>, bounded: the registered exception type, <see cref="Errors.ErrorType"/> name, status
+    /// code or <c>_OTHER</c>.
+    /// </summary>
+    public string MetricErrorType { get; init; } = ErrorRegistry.OtherErrorType;
+}
+
+/// <summary>An exception registration and the type it was registered for; both <c>null</c> when none applies.</summary>
+internal readonly record struct ExceptionRegistration(Type? Type, ResponseWrapperOptions.ExceptionMapping? Mapping);

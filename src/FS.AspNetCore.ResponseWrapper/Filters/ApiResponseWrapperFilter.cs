@@ -110,34 +110,16 @@ internal sealed class ApiResponseWrapperFilter(
 
     private async Task ApplyErrorResultAsync(ResultExecutingContext context, int status)
     {
-        object? data = null;
-        ErrorDescriptor error;
-        switch (context.Result)
+        var body = (context.Result as ObjectResult)?.Value;
+        if (body is not null && composer.IsEnvelope(body))
         {
-            case ObjectResult { Value: { } value } when composer.IsEnvelope(value):
-                return;
-            case ObjectResult { Value: ValidationProblemDetails problem }:
-                // The framework title is generic; the configured validation message is used unless Detail is set.
-                error = registry.DescribeStatus(status, problem.Detail, AsReadOnly(problem.Errors));
-                break;
-            case ObjectResult { Value: ProblemDetails problem }:
-                error = registry.DescribeStatus(status, problem.Detail ?? problem.Title, null);
-                break;
-            case ObjectResult { Value: string message }:
-                error = registry.DescribeStatus(status, message, null);
-                break;
-            case ObjectResult { Value: { } body }:
-                if (_options.ErrorFormat == ErrorResponseFormat.ProblemDetails)
-                {
-                    return; // ProblemDetails has no place for an arbitrary body; keep the application's response.
-                }
+            return;
+        }
 
-                data = body;
-                error = registry.DescribeStatus(status, null, null);
-                break;
-            default:
-                error = registry.DescribeStatus(status, null, null);
-                break;
+        var error = registry.DescribeResult(status, body, out var data);
+        if (data is not null && _options.ErrorFormat == ErrorResponseFormat.ProblemDetails)
+        {
+            return; // ProblemDetails has no place for an arbitrary body; keep the application's response.
         }
 
         Log.ErrorResult(logger, context.HttpContext.TraceIdentifier, error.HttpStatus, error.Code);
@@ -167,9 +149,6 @@ internal sealed class ApiResponseWrapperFilter(
         _ => null,
     };
 
-    private static IReadOnlyDictionary<string, string[]>? AsReadOnly(IDictionary<string, string[]> errors) =>
-        errors.Count == 0 ? null : errors as IReadOnlyDictionary<string, string[]> ?? new Dictionary<string, string[]>(errors);
-
     private bool ShouldWrapSuccess(ResultExecutingContext context, out ObjectResult objectResult, out object value)
     {
         objectResult = null!;
@@ -184,7 +163,9 @@ internal sealed class ApiResponseWrapperFilter(
             return false;
         }
 
-        if (composer.IsEnvelope(resultValue) || IsExcludedType(result.GetType()) || IsExcludedType(resultValue.GetType()))
+        if (composer.IsEnvelope(resultValue)
+            || RequestFilter.IsExcludedType(result.GetType(), _options)
+            || RequestFilter.IsExcludedType(resultValue.GetType(), _options))
         {
             return false;
         }
@@ -204,19 +185,6 @@ internal sealed class ApiResponseWrapperFilter(
 
         return !_options.WrapOnlyApiControllers
             || context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<IApiBehaviorMetadata>() is not null;
-    }
-
-    private bool IsExcludedType(Type type)
-    {
-        foreach (var excluded in _options.ExcludedTypes)
-        {
-            if (excluded.IsAssignableFrom(type))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>Writes an error through <see cref="ErrorResponseWriter"/> when MVC executes the result.</summary>

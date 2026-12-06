@@ -2,6 +2,8 @@ using FS.AspNetCore.ResponseWrapper.Errors;
 using FS.AspNetCore.ResponseWrapper.Exceptions;
 using FS.AspNetCore.ResponseWrapper.Internal;
 using FS.AspNetCore.ResponseWrapper.Models;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using ResponseWrapperTimeoutException = FS.AspNetCore.ResponseWrapper.Exceptions.TimeoutException;
 
@@ -341,5 +343,145 @@ public sealed class ErrorRegistryTests
     public void MapException_InvalidStatus_Throws(int status)
     {
         Should.Throw<ArgumentOutOfRangeException>(() => new ResponseWrapperOptions().MapException<SecretException>(status));
+    }
+
+    // ----- Telemetry error types -----
+
+    [Fact]
+    public void Describe_MappedDerivedException_ErrorTypeIsThrownTypeAndMetricTypeIsRegisteredType()
+    {
+        var registry = Create(o => o.MapException<BaseDomainException>(422));
+
+        var error = registry.Describe(new DerivedDomainException("x"));
+
+        error.ErrorType.ShouldBe(typeof(DerivedDomainException).FullName);
+        error.MetricErrorType.ShouldBe(typeof(BaseDomainException).FullName);
+    }
+
+    [Fact]
+    public void Describe_UnmappedException_MetricTypeIsOther()
+    {
+        var registry = Create();
+
+        var error = registry.Describe(new SecretException("x"));
+
+        error.ErrorType.ShouldBe(typeof(SecretException).FullName);
+        error.MetricErrorType.ShouldBe("_OTHER");
+    }
+
+    [Fact]
+    public void Describe_ExposedMessageException_KeepsTelemetryTypes()
+    {
+        var registry = Create();
+        var exception = new InvalidOperationException("shown");
+        exception.Data["ExposeMessage"] = true;
+
+        var error = registry.Describe(exception);
+
+        error.ErrorType.ShouldBe(typeof(InvalidOperationException).FullName);
+        error.MetricErrorType.ShouldBe(typeof(InvalidOperationException).FullName);
+    }
+
+    [Fact]
+    public void Describe_Error_TelemetryTypesAreErrorTypeName()
+    {
+        var registry = Create();
+
+        var error = registry.Describe(Error.Conflict("taken"));
+
+        error.ErrorType.ShouldBe("Conflict");
+        error.MetricErrorType.ShouldBe("Conflict");
+    }
+
+    [Fact]
+    public void DescribeStatus_TelemetryTypesAreStatusCode()
+    {
+        var registry = Create();
+
+        var error = registry.DescribeStatus(404, message: null, validationErrors: null);
+
+        error.ErrorType.ShouldBe("404");
+        error.MetricErrorType.ShouldBe("404");
+    }
+
+    // ----- Error result bodies -----
+
+    [Fact]
+    public void DescribeResult_ValidationProblem_UsesFieldErrorsAndConfiguredMessage()
+    {
+        var registry = Create();
+        var problem = new HttpValidationProblemDetails(new Dictionary<string, string[]> { ["email"] = ["required"] });
+
+        var error = registry.DescribeResult(400, problem, out var data);
+
+        error.Code.ShouldBe("VALIDATION_ERROR");
+        error.Message.ShouldBe("Validation errors occurred");
+        error.ValidationErrors!["email"].ShouldBe(["required"]);
+        data.ShouldBeNull();
+    }
+
+    [Fact]
+    public void DescribeResult_ValidationProblemWithoutErrors_HasNoFieldErrors()
+    {
+        var registry = Create();
+
+        var error = registry.DescribeResult(400, new ValidationProblemDetails(), out _);
+
+        error.ValidationErrors.ShouldBeNull();
+        error.Code.ShouldBe("BAD_REQUEST");
+    }
+
+    [Fact]
+    public void DescribeResult_ProblemWithDetail_UsesDetail()
+    {
+        var registry = Create();
+
+        var error = registry.DescribeResult(409, new ProblemDetails { Title = "Conflict", Detail = "Order locked" }, out _);
+
+        error.Message.ShouldBe("Order locked");
+    }
+
+    [Fact]
+    public void DescribeResult_ProblemWithTitleOnly_UsesTitle()
+    {
+        var registry = Create();
+
+        var error = registry.DescribeResult(423, new ProblemDetails { Title = "Locked" }, out _);
+
+        error.Message.ShouldBe("Locked");
+    }
+
+    [Fact]
+    public void DescribeResult_StringBody_UsesItAsMessage()
+    {
+        var registry = Create();
+
+        var error = registry.DescribeResult(400, "Quota exceeded", out var data);
+
+        error.Message.ShouldBe("Quota exceeded");
+        data.ShouldBeNull();
+    }
+
+    [Fact]
+    public void DescribeResult_ObjectBody_KeepsItAsData()
+    {
+        var registry = Create();
+        var body = new { reason = "quota" };
+
+        var error = registry.DescribeResult(400, body, out var data);
+
+        data.ShouldBeSameAs(body);
+        error.Code.ShouldBe("BAD_REQUEST");
+    }
+
+    [Fact]
+    public void DescribeResult_NoBody_UsesConfiguredMessage()
+    {
+        var registry = Create();
+
+        var error = registry.DescribeResult(404, null, out var data);
+
+        error.Message.ShouldBe("Resource not found");
+        data.ShouldBeNull();
     }
 }

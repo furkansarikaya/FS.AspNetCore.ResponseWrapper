@@ -35,7 +35,7 @@ public sealed class MapFluentValidationTests
         {
             new SignUpValidator().ValidateAndThrow(new SignUp("", "Grace"));
             return "ok";
-        });
+        }).WithResponseWrapper();
         await app.StartAsync(TestContext.Current.CancellationToken);
 
         using var client = app.GetTestClient();

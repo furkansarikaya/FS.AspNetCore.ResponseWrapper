@@ -17,7 +17,8 @@ namespace FS.AspNetCore.ResponseWrapper;
 public static class DependencyInjection
 {
     /// <summary>
-    /// Adds ResponseWrapper: the MVC envelope filter, per-request <see cref="IResponseContext"/>, metadata
+    /// Adds ResponseWrapper: the MVC envelope filter, the minimal API filter (opt in per endpoint or group with
+    /// <c>.WithResponseWrapper()</c>), per-request <see cref="IResponseContext"/>, metadata
     /// building and the exception handler (activate it with <c>app.UseExceptionHandler()</c>). Safe to call more than once; later calls only add
     /// configuration. Options can also be configured with <c>services.Configure&lt;ResponseWrapperOptions&gt;</c>.
     /// </summary>
@@ -63,6 +64,8 @@ public static class DependencyInjection
         services.TryAddSingleton<ErrorRegistry>();
         services.TryAddSingleton<ErrorResponseWriter>();
         services.TryAddSingleton<ApiResponseWrapperFilter>();
+        services.TryAddSingleton<ResponseWrapperEndpointFilter>();
+        services.TryAddSingleton<ResultResponseWriter>();
         services.AddExceptionHandler<ResponseWrapperExceptionHandler>();
 
         // app.UseExceptionHandler() without options requires IProblemDetailsService; it also writes the response

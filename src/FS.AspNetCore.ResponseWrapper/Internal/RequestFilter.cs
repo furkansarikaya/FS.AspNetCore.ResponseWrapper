@@ -29,4 +29,18 @@ internal static class RequestFilter
 
         return endpoint?.Metadata.GetMetadata<SkipApiResponseWrapperAttribute>() is not null;
     }
+
+    /// <summary>Whether <paramref name="type"/> is, or derives from, one of <see cref="ResponseWrapperOptions.ExcludedTypes"/>.</summary>
+    public static bool IsExcludedType(Type type, ResponseWrapperOptions options)
+    {
+        foreach (var excluded in options.ExcludedTypes)
+        {
+            if (excluded.IsAssignableFrom(type))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

@@ -108,6 +108,16 @@ public class ResponseWrapperOptions
     /// <summary>Providers whose values are added to <c>metadata.additional</c> as <c>{Name}_{key}</c>.</summary>
     public List<IMetadataProvider> MetadataProviders { get; set; } = [];
 
+    /// <summary>
+    /// Adds OpenTelemetry tags to wrapped responses. On the server span (the request activity):
+    /// <c>responsewrapper.success</c> on every envelope; on errors also <c>error.type</c> (exception type,
+    /// <see cref="ErrorType"/> name or HTTP status code) and <c>responsewrapper.error.code</c>. On the
+    /// <c>http.server.request.duration</c> metric, errors get <c>error.type</c> with bounded values only: the
+    /// registered exception type, <see cref="ErrorType"/> name, status code or <c>_OTHER</c>; error codes are never
+    /// metric tags. No request data is tagged. Default: <c>true</c>.
+    /// </summary>
+    public bool EnableTelemetryTags { get; set; } = true;
+
     /// <summary>Transformers that may replace the data before it is wrapped, run in list order.</summary>
     public List<IResponseTransformer> ResponseTransformers { get; set; } = [];
 

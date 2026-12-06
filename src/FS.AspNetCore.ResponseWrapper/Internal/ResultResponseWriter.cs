@@ -1,0 +1,69 @@
+using FS.AspNetCore.ResponseWrapper.Errors;
+using FS.AspNetCore.ResponseWrapper.Models;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace FS.AspNetCore.ResponseWrapper.Internal;
+
+/// <summary>
+/// Executes <see cref="Result{T}"/> / <see cref="Result"/> as <see cref="IResult"/> (minimal API endpoints, with or
+/// without <c>.WithResponseWrapper()</c>). MVC actions keep using <c>ApiResponseWrapperFilter</c>, which applies the
+/// same rules to an <c>ObjectResult</c>.
+/// </summary>
+internal sealed class ResultResponseWriter(
+    IOptions<ResponseWrapperOptions> options,
+    EnvelopeComposer composer,
+    ErrorRegistry registry,
+    ErrorResponseWriter writer,
+    ILogger<ResultResponseWriter> logger)
+{
+    private readonly ResponseWrapperOptions _options = options.Value;
+
+    public static Task ExecuteAsync(HttpContext httpContext, IResultEnvelope result)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+
+        var resultWriter = httpContext.RequestServices.GetService<ResultResponseWriter>()
+            ?? throw new InvalidOperationException(
+                "Result and Result<T> are written by ResponseWrapper. Call services.AddResponseWrapper() at startup.");
+        return resultWriter.WriteAsync(httpContext, result);
+    }
+
+    private async Task WriteAsync(HttpContext httpContext, IResultEnvelope result)
+    {
+        var overrides = result.Overrides;
+        var applies = !RequestFilter.IsExcluded(httpContext, _options);
+
+        if (result.Error is { } failure)
+        {
+            var error = registry.Describe(failure);
+            Log.ErrorResult(logger, httpContext.TraceIdentifier, error.HttpStatus, error.Code);
+
+            // Unwrapped errors fall back to RFC 9457 rather than exposing the Result object.
+            var format = _options.WrapErrorResponses && applies ? _options.ErrorFormat : ErrorResponseFormat.ProblemDetails;
+            await writer.WriteAsync(httpContext, error, overrides, exception: null, format);
+            return;
+        }
+
+        var value = result.HasValue ? result.Value : null;
+        var status = overrides.HttpStatus ?? StatusCodes.Status200OK;
+        if (_options.WrapSuccessResponses && applies && (value is null || !composer.IsEnvelope(value)))
+        {
+            var envelope = await composer.ComposeSuccessAsync(value, httpContext, overrides, result.ValueType);
+            await EnvelopeHttpResult.WriteAsync(httpContext, envelope, status);
+            return;
+        }
+
+        if (value is null)
+        {
+            // Same as MVC's no-content formatter: an unwrapped empty success has no body.
+            httpContext.Response.StatusCode = overrides.HttpStatus ?? StatusCodes.Status204NoContent;
+            return;
+        }
+
+        httpContext.Response.StatusCode = status;
+        await httpContext.Response.WriteAsJsonAsync(value, result.ValueType, httpContext.RequestAborted);
+    }
+}

@@ -23,8 +23,11 @@ internal sealed class ErrorResponseWriter(
 
     private readonly ResponseWrapperOptions _options = options.Value;
 
-    /// <summary>Describes <paramref name="exception"/> through the registry, logs it and writes the error response.</summary>
-    public Task WriteExceptionAsync(HttpContext httpContext, Exception exception)
+    /// <summary>
+    /// Describes <paramref name="exception"/> through the registry, logs it and writes the error response in
+    /// <paramref name="format"/> or the configured format.
+    /// </summary>
+    public Task WriteExceptionAsync(HttpContext httpContext, Exception exception, ErrorResponseFormat? format = null)
     {
         var error = registry.Describe(exception);
         if (error.HttpStatus >= StatusCodes.Status500InternalServerError)
@@ -36,7 +39,7 @@ internal sealed class ErrorResponseWriter(
             Log.ExpectedException(logger, httpContext.TraceIdentifier, exception.GetType().Name, error.HttpStatus, error.Code);
         }
 
-        return WriteAsync(httpContext, error, overrides: null, exception);
+        return WriteAsync(httpContext, error, overrides: null, exception, format);
     }
 
     /// <summary>Writes <paramref name="error"/> with its status, in <paramref name="format"/> or the configured format.</summary>
@@ -79,6 +82,7 @@ internal sealed class ErrorResponseWriter(
         EnvelopeOverrides? overrides,
         Exception? exception)
     {
+        ResponseTelemetry.RecordError(httpContext, error, _options);
         var problem = CreateProblemDetails(httpContext, error, overrides);
         var service = httpContext.RequestServices.GetService<IProblemDetailsService>();
         if (service is not null

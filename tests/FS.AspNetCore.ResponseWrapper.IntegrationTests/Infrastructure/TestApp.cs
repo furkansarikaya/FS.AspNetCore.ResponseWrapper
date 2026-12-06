@@ -5,6 +5,7 @@ using FS.AspNetCore.ResponseWrapper.Middlewares;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -45,7 +46,9 @@ public sealed class TestApp : IAsyncDisposable
         Action<ResponseWrapperOptions>? configureOptions = null,
         Action<ErrorMessageConfiguration>? configureErrors = null,
         Action<IServiceCollection>? configureServices = null,
-        ErrorPipeline errorPipeline = ErrorPipeline.ExceptionHandler)
+        ErrorPipeline errorPipeline = ErrorPipeline.ExceptionHandler,
+        Action<IApplicationBuilder>? configurePipeline = null,
+        Action<IEndpointRouteBuilder>? endpoints = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -62,6 +65,7 @@ public sealed class TestApp : IAsyncDisposable
         configureServices?.Invoke(builder.Services);
 
         var app = builder.Build();
+        configurePipeline?.Invoke(app);
 
         switch (errorPipeline)
         {
@@ -76,6 +80,7 @@ public sealed class TestApp : IAsyncDisposable
         }
 
         app.MapControllers();
+        endpoints?.Invoke(app);
         await app.StartAsync(TestContext.Current.CancellationToken);
 
         return new TestApp(app);

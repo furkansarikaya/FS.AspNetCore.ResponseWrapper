@@ -3,7 +3,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
-    <NoWarn>$(NoWarn);CA1001;CA1515;CA1822;CA1848;CA1873;CA2201;CA2007</NoWarn>
+    <!-- CA1707: Group_Case benchmark names keep the summary table readable. -->
+    <NoWarn>$(NoWarn);CA1001;CA1515;CA1707;CA1822;CA1848;CA1873;CA2201;CA2007</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

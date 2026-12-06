@@ -11,8 +11,16 @@ namespace FS.AspNetCore.ResponseWrapper.Internal;
 /// <c>AddResponseWrapper</c>; active once the application calls <c>app.UseExceptionHandler()</c>.
 /// </summary>
 /// <remarks>
-/// It declines (returns <c>false</c>) when error wrapping is disabled, the request is excluded, or the response
-/// has already started, so later handlers or the framework default handle the exception.
+/// <para>
+/// Endpoints that are not wrapped (<see cref="Endpoints.ResponseWrapperEndpoints.IsWrapped(Endpoint, ResponseWrapperOptions)"/>
+/// is false: a minimal endpoint without <c>WithResponseWrapper()</c>, a non-API controller, a Razor page) get RFC 9457
+/// ProblemDetails instead of an envelope, still with the registry's status and code, so a <c>NotFoundException</c>
+/// stays a 404. Requests that matched no endpoint (middleware or routing failures) use the configured format.
+/// </para>
+/// <para>
+/// It declines (returns <c>false</c>) when error wrapping is disabled, the request is excluded or the response has
+/// already started, so later handlers or the framework default handle the exception.
+/// </para>
 /// </remarks>
 internal sealed class ResponseWrapperExceptionHandler(
     IOptions<ResponseWrapperOptions> options,
@@ -30,7 +38,8 @@ internal sealed class ResponseWrapperExceptionHandler(
 
         // The exception handler middleware clears the endpoint before handlers run; the feature keeps the original.
         var feature = httpContext.Features.Get<IExceptionHandlerFeature>();
-        if (RequestFilter.IsExcluded(feature?.Path ?? httpContext.Request.Path, feature?.Endpoint ?? httpContext.GetEndpoint(), _options))
+        var endpoint = feature?.Endpoint ?? httpContext.GetEndpoint();
+        if (RequestFilter.IsExcluded(feature?.Path ?? httpContext.Request.Path, endpoint, _options))
         {
             return false;
         }
@@ -41,7 +50,10 @@ internal sealed class ResponseWrapperExceptionHandler(
             return false;
         }
 
-        await writer.WriteExceptionAsync(httpContext, exception);
+        var format = endpoint is not null && !Endpoints.ResponseWrapperEndpoints.IsWrapped(endpoint, _options)
+            ? ErrorResponseFormat.ProblemDetails
+            : (ErrorResponseFormat?)null;
+        await writer.WriteExceptionAsync(httpContext, exception, format);
         return true;
     }
 }
