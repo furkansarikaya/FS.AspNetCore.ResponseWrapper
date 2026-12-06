@@ -41,13 +41,16 @@ app.MapResponseWrapperScalar("/docs", o => o.WithTitle("Orders API"));
 ```
 
 `MapResponseWrapperScalar(endpointPrefix = "/scalar", configure)` keeps your title and route; Scalar appends the document
-name to the prefix. `ScalarOptions.WithResponseWrapperDefaults()` applies the package defaults (C# `HttpClient` snippets,
+name to the prefix. The default prefix is the constant `ResponseWrapperScalarExtensions.DefaultEndpointPrefix`
+(namespace `FS.AspNetCore.ResponseWrapper.OpenApi.Scalar`). `configure` runs after the package defaults, so it can
+override them. `ScalarOptions.WithResponseWrapperDefaults()` applies the package defaults (C# `HttpClient` snippets,
 schema properties in declaration order) when you call `MapScalarApiReference` yourself.
 
 ## Swashbuckle
 
 ```csharp
 builder.Services.AddResponseWrapper();
+builder.Services.AddEndpointsApiExplorer();              // needed without controllers; AddControllers() registers it
 builder.Services.AddSwaggerGen();
 builder.Services.AddResponseWrapperSwashbuckle();
 
@@ -55,10 +58,14 @@ app.UseSwagger();
 app.UseSwaggerUI();
 ```
 
+`AddResponseWrapperSwashbuckle()` adds an operation filter to `SwaggerGenOptions`, so it applies to every Swagger
+document. Calling it again only adds configuration.
+
 ## NSwag
 
 ```csharp
 builder.Services.AddResponseWrapper();
+builder.Services.AddEndpointsApiExplorer();              // needed without controllers; AddControllers() registers it
 builder.Services.AddResponseWrapperNSwag();
 builder.Services.AddOpenApiDocument((settings, sp) => settings.AddResponseWrapper(sp));
 
@@ -66,12 +73,25 @@ app.UseOpenApi();
 app.UseSwaggerUi();
 ```
 
+`settings.AddResponseWrapper(sp)` adds a `ResponseWrapperOperationProcessor` (namespace
+`FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Processors`) to that document's settings once; call it in every
+`AddOpenApiDocument` that should show the envelope. `AddResponseWrapperNSwag()` only registers the options below; without
+it the defaults apply. You can add the processor yourself where you build settings by hand:
+
+```csharp
+builder.Services.AddOpenApiDocument((settings, sp) =>
+    settings.OperationProcessors.Add(new ResponseWrapperOperationProcessor(sp)));
+```
+
+Document generation throws `InvalidOperationException` if `AddResponseWrapper()` was not called.
+
 ## What the document contains
 
 **Which operations are wrapped.** The packages call `ResponseWrapperEndpoints.IsWrapped(...)`, the rule the runtime uses:
 `[ApiController]` actions (every action when `WrapOnlyApiControllers = false`), minimal endpoints with
 `.WithResponseWrapper()` or a `Result`/`Result<T>` return type, minus `[SkipApiResponseWrapper]` / `.SkipResponseWrapper()`.
-`ExcludedPaths`, `ExcludedTypes`, `WrapSuccessResponses`, `WrapErrorResponses` and `ErrorFormat` are applied on top.
+`ExcludedPaths` (through `ResponseWrapperEndpoints.IsExcludedPath`), `ExcludedTypes`, `WrapSuccessResponses`,
+`WrapErrorResponses` and `ErrorFormat` are applied on top.
 Operations that are not wrapped are left exactly as the generator produced them.
 
 **Success responses.** `T` becomes a component named `ApiResponseOf{T}`, for example `ApiResponseOfUserDto`,
@@ -111,6 +131,11 @@ builder.Services.AddResponseWrapperOpenApi(o => o.DocumentServerError = false);
 | Option (`ResponseWrapperOpenApiOptions`) | Default | Meaning |
 |---|---|---|
 | `DocumentServerError` | `true` | Add a 500 error response to wrapped operations that don't declare one |
+
+Each package has its own options class with this property, in its own namespace:
+`FS.AspNetCore.ResponseWrapper.OpenApi`, `FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle` and
+`FS.AspNetCore.ResponseWrapper.OpenApi.NSwag`. Configure it through the package's `AddResponseWrapper...(o => ...)`
+method or `services.Configure<ResponseWrapperOpenApiOptions>(...)` with the matching namespace.
 
 ## Notes
 

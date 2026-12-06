@@ -142,7 +142,9 @@ bool wrapped2 = ResponseWrapperEndpoints.IsWrapped(endpoint.Metadata, options); 
 
 The rule: `[SkipApiResponseWrapper]` → not wrapped; a Minimal API endpoint → wrapped when it has
 `ResponseWrapperEndpointMetadata`; an MVC action → wrapped when it has `[ApiController]` or `WrapOnlyApiControllers` is
-`false`. `ExcludedPaths` are not considered, because they depend on the request path.
+`false`. `ExcludedPaths` are not considered, because they depend on the request path; ask
+`ResponseWrapperEndpoints.IsExcludedPath(path, options)` for that (whole segments, case-insensitive, trailing `/` of an
+entry ignored — the rule the runtime uses).
 
 `ResponseWrapperEndpoints.GetPageItemType(responseType, options)` returns the item type when the wrapper reshapes a
 response type into `data.items` (a `MapPagination` source, an `IPagedResult<T>` or a duck-typed page), and `null`

@@ -51,6 +51,21 @@ Masking is a System.Text.Json contract modifier added to the MVC and Minimal API
 objects, collections and records, inside and outside the envelope, and the contract is built once per type. Reading JSON
 (model binding) is not affected.
 
+Only those two option instances are modified. JSON written with other `JsonSerializerOptions` is **not** masked — for
+example `TypedResults.Json(value, myOptions)` on an endpoint without `.WithResponseWrapper()`, or
+`JsonSerializer.Serialize(value)` in your own code:
+
+```csharp
+public sealed record Secret([property: Mask] string ApiKey);
+
+var customOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+app.MapGet("/keys", () => TypedResults.Json(new Secret("sk_live_123"), customOptions)); // {"apiKey":"sk_live_123"}
+app.MapGet("/keys2", () => TypedResults.Ok(new Secret("sk_live_123")));                   // {"apiKey":"********"}
+```
+
+Configure serialization through `ConfigureHttpJsonOptions` / `AddJsonOptions` instead of passing options per result.
+On a wrapped endpoint the result's value is re-serialized with the application's options, so it is masked.
+
 ### Strategies
 
 | Attribute | Example input | Output |

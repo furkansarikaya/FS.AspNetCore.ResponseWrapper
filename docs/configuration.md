@@ -29,8 +29,8 @@ Namespace `FS.AspNetCore.ResponseWrapper.Models`.
 | `WrapErrorResponses` | `true` | Turn exceptions and 4xx/5xx results into error responses. When `false`, the exception handler declines and the framework's ProblemDetails answers. |
 | `ErrorFormat` | `ErrorResponseFormat.Envelope` | `Envelope` or `ProblemDetails` (RFC 9457). See [Error handling](error-handling.md#problemdetails-mode). |
 | `WrapOnlyApiControllers` | `true` | MVC: wrap only controllers with `[ApiController]` (class or assembly). `false` wraps every controller. |
-| `ExcludedPaths` | `[]` | Path prefixes never wrapped. Matched by whole segments, case-insensitive: `/health` matches `/health` and `/health/ready`, not `/healthz`. Must start with `/`. |
-| `ExcludedTypes` | `[]` | Result or data types never wrapped; derived types match too. |
+| `ExcludedPaths` | `[]` | Path prefixes never wrapped. Matched by whole segments, case-insensitive: `/health` matches `/health` and `/health/ready`, not `/healthz`. A trailing `/` is ignored (`/health/` is `/health`); `/` alone matches only the root path. Must start with `/`. |
+| `ExcludedTypes` | `[]` | Result or data types never wrapped; derived types match too. Applies to the value of a `Result<T>` success as well (its declared `T` or the runtime type): it is written as the plain value, with the status from `WithHttpStatus`. |
 
 ### Metadata
 
@@ -64,17 +64,20 @@ Behind a proxy, configure `UseForwardedHeaders` so `clientIp` is the client's ad
 | Member | Description |
 |---|---|
 | `MapException<TException>(httpStatus, code, message, exposeMessage, validationErrors)` | Maps an exception type to a status and code. See [Error handling](error-handling.md#custom-mappings). |
-| `MapErrorType(ErrorType, httpStatus, code)` | Changes the status of a `Result` error type. |
+| `MapErrorType(ErrorType, httpStatus, code)` | Changes the status of a `Result` error type (400–599). `code` replaces the default code; `null` keeps it. See [Result pattern](result-pattern.md#error). |
 | `MapPagination<TSource, TItem>(items, pagination)` | Treats a type you do not own as a page. |
 | `ResponseEnrichers` | `List<IResponseEnricher>`; modify composed success envelopes. |
 | `MetadataProviders` | `List<IMetadataProvider>`; add values to `metadata.additional`. |
 | `ResponseTransformers` | `List<IResponseTransformer>`; replace `data` before wrapping. |
 
-The hooks are described in [The envelope](envelope.md#extensibility).
+The hooks are described in [The envelope](envelope.md#extensibility), including how to register hooks that need
+services from dependency injection.
 
 ## ErrorMessageConfiguration
 
 Client-facing messages used when an error has no message of its own. `null` or whitespace uses the default.
+Namespace `FS.AspNetCore.ResponseWrapper.Models` (the same as `ResponseWrapperOptions`). Messages are used as they are;
+no placeholders are substituted.
 
 | Property | Used for | Default |
 |---|---|---|
@@ -123,7 +126,21 @@ services.AddSingleton<TimeProvider>(time);
 ## Logging
 
 Log categories start with `FS.AspNetCore.ResponseWrapper`. Exceptions mapped to 4xx are logged at `Debug`, 5xx at
-`Error`. Filter them like any other category:
+`Error`. Every message has a stable event id:
+
+| Id | Level | Message |
+|---|---|---|
+| 1001 | Warning | `IResponseContext.{Member}` was set after the envelope was composed; the value is ignored |
+| 1002 | Debug | request wrapped as `ApiResponse<{DataType}>` |
+| 2001 | Error | unhandled exception mapped to a 5xx (logged with the exception) |
+| 2002 | Debug | exception mapped to a 4xx |
+| 2003 | Warning | the response had already started; no error response could be written |
+| 2004 | Debug | an error result (`Result` failure, MVC or Minimal API result ≥ 400) was converted |
+| 3001 | Error | a non-critical `IResponseEnricher` threw and was skipped |
+| 3002 | Error | an `IMetadataProvider` threw and was skipped |
+| 3003 | Warning | an `IMetadataProvider` has no `Name` and was skipped |
+
+Filter them like any other category:
 
 ```json
 {

@@ -168,9 +168,41 @@ Endpoints returning `Result<T>` produce envelopes even without the filter. See [
 | A path and everything below it | `options.ExcludedPaths = ["/health"]` (whole segments: `/health` does not match `/healthz`) |
 | A result or data type | `options.ExcludedTypes = [typeof(MyRawResult)]` (derived types match too) |
 
+`SkipApiResponseWrapperAttribute.Reason` is for readers of the code; it does not change behaviour.
+
 In MVC only object results (`ObjectResult`, `Ok(...)`, a returned object) are wrapped as success envelopes; other action
 results — files, streams, redirects, `ContentResult`, custom `ActionResult` types such as `CustomExportResult` — are
 written unchanged. In Minimal APIs, file, stream and redirect results pass through.
+
+### File downloads
+
+`CustomExportResult` (namespace `FS.AspNetCore.ResponseWrapper.Filters`) writes a byte array as an attachment:
+
+```csharp
+[HttpGet("export")]
+public IActionResult Export() =>
+    new CustomExportResult(csvBytes, "users report.csv", "text/csv");
+```
+
+```
+HTTP/1.1 200 OK
+Content-Type: text/csv
+Content-Disposition: attachment; filename="users report.csv"; filename*=UTF-8''users%20report.csv
+```
+
+`File(...)` from `ControllerBase` works the same way. `CustomExportResult` implements the marker interface
+`ISpecialResult` (namespace `FS.AspNetCore.ResponseWrapper.Filters`). A result that implements it is never wrapped —
+neither as a success nor as an error, whatever its status — so your own result types can opt out too:
+
+```csharp
+public sealed class LegacyResult(object value) : ObjectResult(value), ISpecialResult;
+
+[HttpGet("legacy")]
+public IActionResult Legacy() => new LegacyResult(new { id = 1 }); // {"id":1}, no envelope
+```
+
+The same holds for an `IResult` returned from a minimal endpoint with `.WithResponseWrapper()`. To keep a whole
+action or data type unwrapped, use `[SkipApiResponseWrapper]` or `ExcludedTypes`.
 
 ## Next steps
 

@@ -9,4 +9,4 @@
 - [ ] `dotnet test -c Release` passes and the coverage gates pass locally (see CONTRIBUTING.md)
 - [ ] Public API has XML documentation
 - [ ] `docs/`, README and CHANGELOG.md are updated if behavior or public API changed (breaking changes also go in the migration guide)
-- [ ] Package versions changed only in `Directory.Packages.props`; add-on packages depend on abstractions only
+- [ ] Package versions changed only in `Directory.Packages.props`; add-on packages use the core public API only

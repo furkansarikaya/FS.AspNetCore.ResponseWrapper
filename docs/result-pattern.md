@@ -96,11 +96,36 @@ return Error.Validation(new Dictionary<string, string[]>
 }
 ```
 
-Change the status of an error type for the whole application:
+An `Error` is an immutable record:
+
+| Property | Content |
+|---|---|
+| `Type` | the `ErrorType` (`Failure`, `Validation`, `BadRequest`, `NotFound`, `Conflict`, `Unauthorized`, `Forbidden`, `TooManyRequests`, `Timeout`, `Unavailable`) |
+| `Message` | the client message; `null` only for `Error.Validation(fieldErrors)` without a message, which then uses the configured validation message |
+| `Code` | the code passed to the factory, or `null` for the default |
+| `ValidationErrors` | field → messages, only from `Error.Validation(fieldErrors, ...)` |
+| `HttpStatus` | the status passed to `Error.Custom`, otherwise `null` (the status comes from the type) |
+
+Change the status — and optionally the code — of an error type for the whole application:
 
 ```csharp
-builder.Services.AddResponseWrapper(o => o.MapErrorType(ErrorType.Validation, 422));
+builder.Services.AddResponseWrapper(o => o.MapErrorType(ErrorType.Validation, 422, "INVALID_INPUT"));
 ```
+
+```json
+{
+  "success": false,
+  "data": null,
+  "message": "Validation errors occurred",
+  "errors": ["Email is already taken"],
+  "validationErrors": { "email": ["Email is already taken"] },
+  "metadata": { "...": "..." },
+  "statusCode": "INVALID_INPUT"
+}
+```
+
+Without `code`, the type keeps its current code. A code passed to the factory (`Error.NotFound("...", "USER_NOT_FOUND")`)
+always wins.
 
 ## Envelope fields
 
@@ -121,6 +146,9 @@ return Result<JobDto>.Success(job)
 ```
 
 `With*` values have the highest precedence; see [The envelope](envelope.md#setting-message-statuscode-and-metadata).
+They can be read back through the `Message`, `StatusCode`, `Metadata` and `HttpStatus` properties.
+
+`WithHttpStatus(204)` sends `204 No Content`; the server drops the body, so the client receives no envelope.
 
 ## Composing results
 
@@ -138,19 +166,42 @@ string text = result.Match(
 | Member | Description |
 |---|---|
 | `IsSuccess`, `IsFailure` | outcome |
-| `Value` | the value; throws on a failure |
-| `Error` | the error; throws on a success |
+| `Value` | the value (`Result<T>` only); throws `InvalidOperationException` on a failure |
+| `Error` | the error; throws `InvalidOperationException` on a success |
 | `Map(f)` | transforms the value of a success; a failure passes through |
 | `Bind(f)` | chains another result-returning step; a failure passes through |
 | `Match(onSuccess, onFailure)` | folds both cases to one value |
 
-`Map` and `Bind` keep the `With*` values set so far.
+The non-generic `Result` has the same members without a value: `Map(() => value)` turns a success into a
+`Result<TOut>`, `Bind(() => Result)` and `Bind(() => Result<TOut>)` chain the next step, and `Match(() => ..., error =>
+...)` folds it.
+
+`Map` and `Bind` keep the `With*` values set so far. After `Bind`, a value set on the next step's result wins for that
+field (metadata per key); fields it does not set keep the earlier value:
+
+```csharp
+Result<Reservation> result = FindCustomer(id)
+    .WithMessage("Customer found")
+    .WithMetadata("step", "customer")
+    .Bind(c => Reserve(c));            // Reserve returns a success without With* values
+// message "Customer found", metadata.additional.step "customer"
+
+Result<Reservation> replaced = FindCustomer(id)
+    .WithMessage("Customer found")
+    .Bind(c => Reserve(c).WithMessage("Reservation created"));
+// message "Reservation created"
+```
+
+`WithMessage`, `WithStatusCode` and `WithHttpStatus` describe a success, so when the next step fails they are not
+carried over: the error response takes its message, code and status from the `Error`. `WithMetadata` entries are
+carried over either way.
 
 ## MVC and Minimal APIs
 
 - **MVC**: return `Result<T>`, `Result`, `Task<Result<T>>` or `Task<Result>` from the action. The wrapper unwraps the
   result; it is never serialized as itself, even on excluded paths (then the value is written without an envelope and
-  failures become ProblemDetails).
+  failures become ProblemDetails). A success whose value type is in `ExcludedTypes` is also written as the plain value,
+  with the status from `WithHttpStatus`.
 - **Minimal APIs**: `Result<T>` implements `IResult`, so it writes an envelope even without `.WithResponseWrapper()`.
   It also implements `IEndpointMetadataProvider`, so OpenAPI documents the endpoint as `200 → T`.
 

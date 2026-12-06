@@ -47,7 +47,12 @@ In this order, decided once per type:
 | 3 | implements only the non-generic `IPagedResult` | the object unchanged (metadata only) |
 | 4 | has the exact duck-typed shape (below) and `EnableDuckTypedPagination` is on | `{ items }` |
 
-Set `EnablePaginationMetadata = false` to turn pagination handling off entirely.
+Set `EnablePaginationMetadata = false` to turn page detection off: pages are serialized unchanged. Pagination set
+explicitly through `IResponseContext.Pagination` (below) is still written.
+
+`data` of a recognised page is a `CleanPagedResult<T>` (namespace `FS.AspNetCore.ResponseWrapper.Models.Paging`) whose only
+property is `Items`. You see that type only in an `AfterPagination` response transformer
+(see [The envelope](envelope.md#iresponsetransformer--replace-data-before-it-is-wrapped)).
 
 ### `IPagedResult<T>` and `PagedResult<T>`
 

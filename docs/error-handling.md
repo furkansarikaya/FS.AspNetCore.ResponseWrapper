@@ -59,7 +59,7 @@ optional `Code`.
 
 | Exception | Status | Default code | `message` | `errors` |
 |---|---|---|---|---|
-| `ValidationException` | 400 | `VALIDATION_ERROR` | configured validation message | field messages; also `validationErrors` |
+| `ValidationException` | 400 | `VALIDATION_ERROR` | `message` passed with field errors, else configured validation message | field messages; also `validationErrors` |
 | `BadRequestException` | 400 | `BAD_REQUEST` | exception message | exception message |
 | `BusinessException` | 400 | `BUSINESS_RULE_VIOLATION` | configured business-rule message | exception message |
 | `UnauthorizedException` | 401 | `UNAUTHORIZED` | configured 401 message | exception message |
@@ -80,6 +80,54 @@ throw new ValidationException(new Dictionary<string, string[]>
 });
 throw new CustomHttpStatusException("Payment required", 402, "PAYMENT_REQUIRED");
 ```
+
+Every exception has constructors with an optional `code` (it replaces the default code) and an inner exception.
+`NotFoundException(name, key)` builds the text `"{name} ({key}) was not found."`. `CustomHttpStatusException` takes an
+error status, 400–599 (the same range as `MapException` and `Error.Custom`); any other value throws
+`ArgumentOutOfRangeException` when the exception is constructed.
+
+### Your own exceptions
+
+Derive from a built-in exception to inherit its mapping; the most derived registered type wins, so the base mapping
+applies:
+
+```csharp
+public sealed class QuotaExceededException(int limit)
+    : ConflictException($"Monthly quota of {limit} exports reached", "QUOTA_EXCEEDED");
+```
+
+```json
+{
+  "success": false,
+  "data": null,
+  "message": "The request conflicts with the current state of the resource",
+  "errors": ["Monthly quota of 100 exports reached"],
+  "metadata": { "...": "..." },
+  "statusCode": "QUOTA_EXCEEDED"
+}
+```
+
+Deriving from `ApplicationExceptionBase` directly gives an exception a `Code` but no status: until it is registered
+with `MapException<T>`, it is an unknown exception — `500`, the generic message, its own code:
+
+```csharp
+public sealed class TenantMismatchException(string tenant)
+    : ApplicationExceptionBase($"Tenant {tenant} does not own this resource", "TENANT_MISMATCH");
+```
+
+```json
+{
+  "success": false,
+  "data": null,
+  "message": "An unexpected error occurred",
+  "errors": ["An unexpected error occurred"],
+  "metadata": { "...": "..." },
+  "statusCode": "TENANT_MISMATCH"
+}
+```
+
+`options.MapException<TenantMismatchException>(403)` turns it into a 403 with `statusCode: "TENANT_MISMATCH"` and the
+configured 403 message; add `exposeMessage: true` to show the exception text.
 
 ### System exceptions
 
@@ -182,7 +230,48 @@ throw new ValidationException(new Dictionary<string, string[]>
 
 // or property/message pairs, grouped by property
 throw new ValidationException([new KeyValuePair<string, string>("email", "Email is already taken")]);
+
+// or a single message without field errors
+throw new ValidationException("Email is invalid");
 ```
+
+`message` is the configured validation message. The field messages, or the single message, go to `errors`:
+
+```json
+{
+  "success": false,
+  "data": null,
+  "message": "Validation errors occurred",
+  "errors": ["Email is invalid"],
+  "metadata": { "...": "..." },
+  "statusCode": "VALIDATION_ERROR"
+}
+```
+
+To return your own message with field errors, pass it as the second argument; it replaces the configured validation
+message (ProblemDetails `title` in [ProblemDetails mode](#problemdetails-mode)):
+
+```csharp
+throw new ValidationException(new Dictionary<string, string[]>
+{
+    ["email"] = ["Email is already taken"],
+}, "Registration failed");
+```
+
+```json
+{
+  "success": false,
+  "data": null,
+  "message": "Registration failed",
+  "errors": ["Email is already taken"],
+  "validationErrors": { "email": ["Email is already taken"] },
+  "metadata": { "...": "..." },
+  "statusCode": "VALIDATION_ERROR"
+}
+```
+
+`Error.Validation(fieldErrors, message)` from the [Result pattern](result-pattern.md) does the same without throwing.
+`ValidationException.Errors` exposes the field dictionary (empty for the single-message constructors).
 
 ### FluentValidation
 
@@ -200,7 +289,10 @@ builder.Services.AddResponseWrapper(options => options.MapFluentValidation());
 var result = await validator.ValidateAsync(request);
 result.ThrowIfInvalid();                       // throws ResponseWrapper's ValidationException
 var exception = result.ToValidationException(); // or build it without throwing
+var fromList = failures.ToValidationException(); // also on IEnumerable<ValidationFailure>
 ```
+
+Failures are grouped by `PropertyName`; the field keys are FluentValidation's property names as they are.
 
 ```json
 {
@@ -271,6 +363,26 @@ For validation errors, `errors` is the field dictionary, as in `HttpValidationPr
 An MVC error result whose body is an arbitrary object (`BadRequest(someObject)`) is left as the application wrote it in
 this mode, because ProblemDetails has no place for it.
 
+A `Result` failure maps its overrides onto the ProblemDetails: `WithMessage` sets `title`, `WithStatusCode` sets
+`code`, and each `WithMetadata` entry becomes a top-level extension member (`Result<UserDto>.Failure(Error.NotFound("User
+9 does not exist", "USER_NOT_FOUND")).WithMetadata("retryable", false)`):
+
+```json
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+  "title": "User 9 does not exist",
+  "status": 404,
+  "traceId": "00-9cea8c7c950f484dc11980fe3468400f-56c61087e85eb1b9-03",
+  "code": "USER_NOT_FOUND",
+  "requestId": "0HNQJMVME8LVT:00000001",
+  "correlationId": "9cea8c7c950f484dc11980fe3468400f",
+  "errors": ["User 9 does not exist"],
+  "retryable": false
+}
+```
+
+A metadata key equal to an existing member (`code`, `errors`, ...) is ignored.
+
 ## Endpoints that are not wrapped
 
 Exceptions from endpoints the wrapper does not wrap — a Minimal API endpoint without `.WithResponseWrapper()`, a
@@ -296,7 +408,23 @@ The handler does not handle the exception at all when `WrapErrorResponses` is `f
 the endpoint has `[SkipApiResponseWrapper]` / `.SkipResponseWrapper()`, or the response has started. The next
 `IExceptionHandler`, or the framework's default ProblemDetails response, handles it then.
 
+## Responses the wrapper never sees
+
+Responses that no endpoint produced have no body to wrap and are sent as the framework writes them — status code only:
+
+| Response | Produced by |
+|---|---|
+| `401` / `403` from `[Authorize]` | the authentication handler's challenge / forbid, before the action runs |
+| `404` for an unknown URL | routing (no endpoint matched) |
+| `405` for a wrong HTTP method | routing |
+| `415`, `413`, ... | other middleware |
+
+To give them a body, add `app.UseStatusCodePages()` (it writes ProblemDetails, because `AddResponseWrapper` registers
+`AddProblemDetails()`), or handle the authentication events (`OnChallenge`, `OnForbidden`) yourself. Exceptions thrown
+by such middleware still go through `UseExceptionHandler()` and use the configured `ErrorFormat`.
+
 ## The obsolete middleware
 
-`GlobalExceptionHandlingMiddleware` still exists, marked `[Obsolete]`, and uses the same writer. Remove its registration
-and call `app.UseExceptionHandler()` instead.
+`GlobalExceptionHandlingMiddleware` still exists, marked `[Obsolete]`, and uses the same writer and the same rules:
+exceptions from endpoints that are not wrapped get ProblemDetails with the registry's status and code, as described
+[above](#endpoints-that-are-not-wrapped). Remove its registration and call `app.UseExceptionHandler()` instead.

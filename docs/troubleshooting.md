@@ -7,9 +7,10 @@
 | `AddResponseWrapper()` is called | Register it in `Program.cs`. `.WithResponseWrapper()` throws at startup without it. |
 | MVC controller has `[ApiController]` | Add it (class or assembly level), or set `WrapOnlyApiControllers = false`. |
 | Minimal API endpoint or group has `.WithResponseWrapper()` | Minimal APIs are opt-in. |
-| The path is not under an `ExcludedPaths` entry | Entries match whole segments: `/api` excludes everything below `/api`. |
+| The path is not under an `ExcludedPaths` entry | Entries match whole segments: `/api` excludes everything below `/api`. A trailing `/` is ignored (`/api/` is `/api`). |
 | The action has no `[SkipApiResponseWrapper]` and the endpoint no `.SkipResponseWrapper()` | Remove it. |
 | The result is an object result | `FileResult`, `ContentResult`, redirects and custom `ActionResult` types are not wrapped. Return the object or `Ok(object)`. |
+| The result does not implement `ISpecialResult` | Results implementing it are never wrapped. |
 | The result or data type is not in `ExcludedTypes` | Derived types match too. |
 | `WrapSuccessResponses` is `true` | |
 
@@ -24,6 +25,12 @@
   [Error handling](error-handling.md#endpoints-that-are-not-wrapped).
 - `WrapErrorResponses = false`, an excluded path, a skipped endpoint, or a response that already started make the handler
   decline; the framework's ProblemDetails answers then.
+
+## 401, 404 or 405 responses have an empty body
+
+These responses come from authentication or routing, before any endpoint runs, so there is nothing to wrap. Add
+`app.UseStatusCodePages()` to give them a ProblemDetails body. See
+[Error handling](error-handling.md#responses-the-wrapper-never-sees).
 
 ## The exception message is not in the response
 
@@ -72,6 +79,12 @@ type; implement `IPagedResult<T>` or use `MapPagination`.
 | `CorrelationIdHeaderName is required when EnableCorrelationId is true` | Set a header name or disable correlation ids. |
 | `ExcludedTypes must not contain null` | Remove the `null` entry. |
 | `MaxSelectedFields must be positive` / `MaxFieldDepth must be positive` / `FieldSelectionParameterName is required` | Fix the `TransformationOptions` value. |
+
+## A `[Mask]` property is written in clear text
+
+The response was serialized with `JsonSerializerOptions` other than the application's MVC / Minimal API options (for
+example `TypedResults.Json(value, options)` on an endpoint that is not wrapped). See
+[Transformation](transformation.md#masking).
 
 ## `[Mask]` throws `InvalidOperationException`
 

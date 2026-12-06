@@ -36,7 +36,7 @@ dotnet test --project tests/FS.AspNetCore.ResponseWrapper.Tests -- --filter-meth
 dotnet test -c Release -- --coverage --coverage-output-format cobertura \
   --coverage-output coverage.cobertura.xml --coverage-settings $PWD/tests/coverage.runsettings
 python3 tests/coverage_report.py artifacts/test/*/release/coverage.cobertura.xml --files \
-  --min-line 79 --min-branch 69 --diff-base main --min-diff-line 90
+  --min-line 90 --min-branch 85 --diff-base main --min-diff-line 90
 
 # packages
 for p in src/*/*.csproj; do dotnet pack "$p" -c Release -o nupkgs; done

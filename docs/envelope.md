@@ -57,7 +57,9 @@ The only exception is pagination: a recognised page is split into `data.items` a
 
 The value of the `X-Correlation-ID` request header (or `CorrelationIdHeaderName`) is used when it is 1–128 characters
 from `A–Z a–z 0–9 - _ . : / + =`. Anything else is ignored and the W3C trace id of the current `Activity` is used
-instead. The chosen value is returned in the same response header, on success and error responses alike.
+instead; when no `Activity` exists (no tracing listener), the request id (`HttpContext.TraceIdentifier`) is used. The
+chosen value is returned in the same response header, on success and error responses alike. With
+`EnableCorrelationId = false` neither the field nor the header is written.
 
 ### Query statistics
 
@@ -74,6 +76,23 @@ httpContext.Items["QueryStats"] = new Dictionary<string, object>
     ["ExecutedQueries"] = new[] { "SELECT ..." },
 };
 ```
+
+```json
+"metadata": {
+  "...": "...",
+  "query": {
+    "databaseQueriesCount": 3,
+    "databaseExecutionTimeMs": 12,
+    "cacheHits": 1,
+    "cacheMisses": 2,
+    "executedQueries": ["SELECT ..."]
+  }
+}
+```
+
+`Items["QueryStats"]` must be an `IDictionary<string, object>`. The numeric entries may be any `IConvertible` number;
+missing ones are `0`. `ExecutedQueries` must be a `string[]` (other collection types are ignored). Without the item,
+`metadata.query` is omitted.
 
 Avoid `ExecutedQueries` in production: SQL text can reveal schema details.
 
@@ -250,8 +269,9 @@ public sealed class RegionEnricher : IResponseEnricher
 builder.Services.AddResponseWrapper(o => o.ResponseEnrichers.Add(new RegionEnricher()));
 ```
 
-Enrichers run on success envelopes in ascending `Order`. A failing enricher is logged and skipped, unless it sets
-`IsCritical => true`; then the exception fails the request.
+Enrichers run on success envelopes in ascending `Order`, after `metadata` is complete. A failing enricher is logged
+(event 3001) and skipped, unless it sets `IsCritical => true`; then the exception fails the request. Error envelopes are
+not enriched.
 
 ### `IMetadataProvider` — add values to `metadata.additional`
 
@@ -265,8 +285,9 @@ public sealed class BuildInfoProvider : IMetadataProvider
 }
 ```
 
-Values are added as `{Name}_{key}` (here `build_commit`). Providers run for success and error envelopes; a failing
-provider is logged and skipped.
+Values are added as `{Name}_{key}` (here `build_commit`). Providers run in list order for success and error envelopes,
+after all other `additional` values, so a provider key replaces an equal key from another source. Returning `null` adds
+nothing. A provider with an empty `Name` is skipped (event 3003); a failing provider is logged and skipped (event 3002).
 
 ### `IResponseTransformer` — replace `data` before it is wrapped
 
@@ -279,6 +300,63 @@ public interface IResponseTransformer
 }
 ```
 
-`BeforePagination` transformers see the object the action returned; `AfterPagination` transformers see `data` after a
-recognised page has been reduced to `{ items }` (the field-selection transformer of the Transformation package runs there, so paged responses
-keep `metadata.pagination`). Transformers run in list order and only on success envelopes.
+`CanTransform` receives the runtime type of the current value; `Transform` returns the replacement. Example:
+
+```csharp
+public sealed class UpperCaseNameTransformer : IResponseTransformer
+{
+    public bool CanTransform(Type responseType) => responseType == typeof(UserDto);
+
+    public object Transform(object data, HttpContext context)
+    {
+        var user = (UserDto)data;
+        return user with { Name = user.Name.ToUpperInvariant() };
+    }
+}
+
+builder.Services.AddResponseWrapper(o => o.ResponseTransformers.Add(new UpperCaseNameTransformer()));
+```
+
+```json
+{
+  "success": true,
+  "data": { "id": 1, "name": "ADA" },
+  "metadata": { "...": "..." }
+}
+```
+
+`BeforePagination` (the default) transformers see the object the action returned, and may return a page that is then
+recognised. `AfterPagination` transformers see `data` after a recognised page has been reduced to `{ items }` — a
+`CleanPagedResult<T>` (namespace `FS.AspNetCore.ResponseWrapper.Models.Paging`) whose only property is `Items`; other
+values arrive unchanged. The field-selection transformer of the Transformation package runs there, so paged responses
+keep `metadata.pagination`. Transformers run in list order, only on success envelopes, and `IHasMessage` /
+`IHasStatusCode` / `IHasMetadata` are read from the original object, not from the transformed one.
+
+### Hooks that need services
+
+The hook lists live on `ResponseWrapperOptions`. To add a hook built by dependency injection, configure the options
+with the service as a dependency instead of building a service provider:
+
+```csharp
+public sealed class EnvironmentMetadataProvider(IHostEnvironment environment) : IMetadataProvider
+{
+    public string Name => "env";
+
+    public Task<Dictionary<string, object>?> GetMetadataAsync(HttpContext context) =>
+        Task.FromResult<Dictionary<string, object>?>(new() { ["name"] = environment.EnvironmentName });
+}
+
+builder.Services.AddSingleton<EnvironmentMetadataProvider>();
+builder.Services.AddResponseWrapper();
+builder.Services.AddOptions<ResponseWrapperOptions>()
+    .Configure<EnvironmentMetadataProvider>((options, provider) => options.MetadataProviders.Add(provider));
+```
+
+```json
+"metadata": { "...": "...", "additional": { "env_name": "Production" } }
+```
+
+The same pattern works for `ResponseEnrichers` and `ResponseTransformers`. Registering a hook only as a service
+(`AddSingleton<IMetadataProvider, ...>()`) does nothing: the wrapper reads the option lists, not the container. Hooks
+are created once and shared by all requests, so they must be thread-safe; read per-request data from the `HttpContext`
+argument, not from scoped services captured in the constructor.

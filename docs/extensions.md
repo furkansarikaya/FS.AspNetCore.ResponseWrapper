@@ -64,6 +64,9 @@ builder.Services.AddResponseWrapperDefaults(ResponseWrapperPreset.Standard, o =>
 The call is idempotent: calling it again adds configuration and enables what the new call selects; nothing is registered
 twice and nothing is turned off. Calling the individual `AddResponseWrapper*` methods as well is allowed.
 
+Field selection and masking come from the same package: `EnableFieldSelection = true` registers Transformation, which
+activates `[Mask]` too, even with `EnableMasking = false`.
+
 ## `UseResponseWrapperDefaults()`
 
 Adds, in this order:

@@ -1,32 +1,33 @@
 # FS.AspNetCore.ResponseWrapper.Extensions
 
-One-call setup for [FS.AspNetCore.ResponseWrapper](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper) and its
-add-ons. A preset decides which of these are registered:
+[![NuGet](https://img.shields.io/nuget/v/FS.AspNetCore.ResponseWrapper.Extensions.svg)](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper.Extensions)
+[![Downloads](https://img.shields.io/nuget/dt/FS.AspNetCore.ResponseWrapper.Extensions.svg)](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper.Extensions)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/LICENSE)
 
-| Preset | Core wrapper | `[Mask]` masking | `?fields=` field selection | Output caching policy |
-|---|---|---|---|---|
-| `Minimal` | yes | — | — | — |
-| `Standard` (default) | yes | yes | — | — |
-| `Full` | yes | yes | yes | yes |
-
-The package references `FS.AspNetCore.ResponseWrapper`, `FS.AspNetCore.ResponseWrapper.Transformation` and
-`FS.AspNetCore.ResponseWrapper.Caching`. It has no dependency on a cache store, a telemetry exporter or an OpenAPI UI.
-Targets .NET 11.
-
-## Install
+[FS.AspNetCore.ResponseWrapper](https://www.nuget.org/packages/FS.AspNetCore.ResponseWrapper), masking, field
+selection and envelope caching in two calls. Pick a preset, override what you need.
 
 ```bash
 dotnet add package FS.AspNetCore.ResponseWrapper.Extensions
 ```
 
-## Use
+| Preset | Core wrapper | `[Mask]` masking | `?fields=` field selection | Output caching policy |
+|---|---|---|---|---|
+| `Minimal` | yes | | | |
+| `Standard` (default) | yes | yes | | |
+| `Full` | yes | yes | yes | yes |
+
+It references the core, Transformation and Caching packages only: no cache store, telemetry exporter or OpenAPI UI.
+
+## Setup
 
 ```csharp
+using FS.AspNetCore.ResponseWrapper;
+using FS.AspNetCore.ResponseWrapper.Caching;
 using FS.AspNetCore.ResponseWrapper.Extensions;
+using FS.AspNetCore.ResponseWrapper.Transformation;
 
 var builder = WebApplication.CreateBuilder(args);
-
-builder.Services.AddControllers();
 builder.Services.AddResponseWrapperDefaults(ResponseWrapperPreset.Full, o =>
 {
     o.ConfigureResponseWrapper(w => w.ExcludedPaths = ["/health"]);
@@ -34,24 +35,33 @@ builder.Services.AddResponseWrapperDefaults(ResponseWrapperPreset.Full, o =>
 });
 
 var app = builder.Build();
-
-app.UseRouting();
-app.UseCors();
-app.UseAuthentication();
-app.UseAuthorization();
+// after UseRouting, UseCors, UseAuthentication, UseAuthorization; before the endpoints
 app.UseResponseWrapperDefaults();   // exception handler + caching middleware
 
-app.MapControllers();
+app.MapGet("/customers/{id:int}", (int id) => new Customer(id, "Ada Lovelace", "ada@example.com"))
+    .WithResponseWrapper()
+    .CacheOutput(ResponseWrapperCaching.PolicyName);
+
 app.Run();
+
+public sealed record Customer(int Id, string Name, [Mask(MaskStrategy.Email)] string Email);
 ```
 
-- `AddResponseWrapperDefaults(preset = Standard, configure = null)` registers the selected packages. Calling it again
-  adds configuration and enables what it selects; nothing is registered twice or turned off.
-- `UseResponseWrapperDefaults()` adds `UseExceptionHandler()` and, if caching is enabled, `UseResponseWrapperCaching()`.
-  Place it after `UseRouting`, `UseCors`, `UseAuthentication`, `UseAuthorization` and before the endpoints. Do not also
-  call `UseExceptionHandler()` or `UseOutputCache()`.
-- `Full` registers the cache policy; endpoints opt in with
-  `[OutputCache(PolicyName = ResponseWrapperCaching.PolicyName)]` or `.CacheOutput(ResponseWrapperCaching.PolicyName)`.
+The second `GET /customers/1?fields=name,email`: selected, masked, served from the cache with fresh metadata.
+
+```json
+{
+  "success": true,
+  "data": { "name": "Ada Lovelace", "email": "a***@example.com" },
+  "metadata": {
+    "requestId": "0HNQJMVLF9V4D:00000001", "timestamp": "2026-12-06T16:42:29.704925Z", "...": "...",
+    "cache": { "hit": true, "storedAt": "2026-12-06T16:42:29.647535Z", "age": 0 }
+  }
+}
+```
+
+`UseResponseWrapperDefaults()` adds `UseExceptionHandler()` and, when caching is on, `UseResponseWrapperCaching()`; do
+not call those yourself.
 
 ## Overriding a preset
 
@@ -63,7 +73,7 @@ builder.Services.AddResponseWrapperDefaults(ResponseWrapperPreset.Standard, o =>
 });
 ```
 
-| `ResponseWrapperDefaultsOptions` member | Description |
+| `ResponseWrapperDefaultsOptions` | Description |
 |---|---|
 | `EnableMasking` | Register Transformation so `[Mask]` applies (Standard, Full) |
 | `EnableFieldSelection` | Enable `?fields=` (Full) |
@@ -72,24 +82,9 @@ builder.Services.AddResponseWrapperDefaults(ResponseWrapperPreset.Standard, o =>
 | `ConfigureTransformation(...)` | Configure `TransformationOptions` |
 | `ConfigureCaching(...)` | Configure `ResponseWrapperCachingOptions` |
 
-## Distributed cache, telemetry, OpenAPI
-
-- **Redis**: register an `IOutputCacheStore`, for example `builder.Services.AddStackExchangeRedisOutputCache(...)` from
-  `Microsoft.AspNetCore.OutputCaching.StackExchangeRedis`.
-- **Telemetry**: built into the core package; add the OpenTelemetry SDK and `AddAspNetCoreInstrumentation()`.
-- **OpenAPI**: add the ResponseWrapper OpenAPI package for your generator.
-
-## Upgrading from 10.x
-
-The 10.x preset enum and the per-scenario registration methods were replaced by `ResponseWrapperPreset`,
-`AddResponseWrapperDefaults` and `UseResponseWrapperDefaults`. The
-[upgrade guide](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/migration/upgrading-to-11.md#14-extensions)
-maps every 10.x preset and method to its 11.0 equivalent.
-
-## Documentation
+## Links
 
 - [Presets in detail](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/extensions.md)
-- [ResponseWrapper documentation](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper#documentation)
-- [Changelog](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/CHANGELOG.md)
-
-License: MIT.
+- [Upgrading the 10.x presets](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/docs/migration/upgrading-to-11.md#14-extensions)
+- [FS.AspNetCore.ResponseWrapper](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper#readme), the core package
+- [Changelog](https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper/blob/main/CHANGELOG.md) · MIT license
