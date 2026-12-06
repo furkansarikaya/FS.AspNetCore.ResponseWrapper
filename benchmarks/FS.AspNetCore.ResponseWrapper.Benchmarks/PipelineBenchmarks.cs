@@ -50,7 +50,13 @@ public class PipelineBenchmarks
     public Task<string> Wrapped_Object() => _client.GetStringAsync("/bench/item");
 
     [Benchmark]
+    public Task<string> Raw_Collection100() => _client.GetStringAsync("/raw/list");
+
+    [Benchmark]
     public Task<string> Wrapped_Collection100() => _client.GetStringAsync("/bench/list");
+
+    [Benchmark]
+    public Task<string> Raw_NestedGraph() => _client.GetStringAsync("/raw/nested");
 
     [Benchmark]
     public Task<string> Wrapped_NestedGraph() => _client.GetStringAsync("/bench/nested");
@@ -89,9 +95,11 @@ public sealed class BenchController : ControllerBase
     [HttpGet("bench/item")]
     public Item GetItem() => SampleItem;
 
+    [HttpGet("raw/list")]
     [HttpGet("bench/list")]
     public List<Item> GetList() => SampleList;
 
+    [HttpGet("raw/nested")]
     [HttpGet("bench/nested")]
     public Order GetNested() => SampleOrder;
 

@@ -151,4 +151,11 @@ public interface IResponseEnricher
     /// </para>
     /// </remarks>
     Task EnrichAsync<T>(ApiResponse<T> response, HttpContext context);
+
+    /// <summary>
+    /// Whether a failure of this enricher must fail the request instead of being logged and skipped.
+    /// Return <c>true</c> for enrichers that protect data (for example masking), so a failure can never
+    /// send unprotected data to the client. Default: <c>false</c>.
+    /// </summary>
+    bool IsCritical => false;
 }

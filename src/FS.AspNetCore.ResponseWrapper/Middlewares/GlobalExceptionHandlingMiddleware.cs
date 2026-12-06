@@ -1,9 +1,10 @@
-using System.Diagnostics;
 using System.Net;
 using FS.AspNetCore.ResponseWrapper.Exceptions;
+using FS.AspNetCore.ResponseWrapper.Internal;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace FS.AspNetCore.ResponseWrapper.Middlewares;
 
@@ -30,36 +31,20 @@ namespace FS.AspNetCore.ResponseWrapper.Middlewares;
 public class GlobalExceptionHandlingMiddleware : IMiddleware
 {
     private readonly ILogger<GlobalExceptionHandlingMiddleware> _logger;
-    private readonly Func<DateTime> _getCurrentTime;
     private readonly ResponseWrapperOptions _options;
     private readonly ErrorMessageConfiguration _errorMessages;
+    private readonly ResponseMetadataBuilder _metadataBuilder;
 
-    /// <summary>
-    /// Initializes a new instance of the GlobalExceptionHandlingMiddleware with required dependencies.
-    /// </summary>
-    /// <param name="logger">Logger instance for error logging and diagnostic information</param>
-    /// <param name="getCurrentTime">Function to provide current DateTime, ensuring consistency with filter timing</param>
-    /// <param name="options">Configuration options that control middleware behavior and error response formatting</param>
-    /// <param name="errorMessages">Configuration for customizing user-facing error messages, enabling localization and branding</param>
-    /// <exception cref="ArgumentNullException">Thrown when any required parameter is null</exception>
-    /// <remarks>
-    /// The middleware requires all dependencies to be properly configured to ensure robust error handling.
-    /// The error message configuration allows complete control over user-facing messaging while maintaining
-    /// the technical aspects of error processing and metadata generation.
-    /// 
-    /// This constructor follows the Explicit Dependencies Principle, making all required dependencies
-    /// visible and ensuring that the middleware cannot be instantiated without proper configuration.
-    /// </remarks>
-    public GlobalExceptionHandlingMiddleware(
+    internal GlobalExceptionHandlingMiddleware(
         ILogger<GlobalExceptionHandlingMiddleware> logger,
-        Func<DateTime> getCurrentTime,
-        ResponseWrapperOptions options,
-        ErrorMessageConfiguration errorMessages)
+        IOptions<ResponseWrapperOptions> options,
+        ErrorMessageConfiguration errorMessages,
+        ResponseMetadataBuilder metadataBuilder)
     {
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _getCurrentTime = getCurrentTime ?? throw new ArgumentNullException(nameof(getCurrentTime));
-        _options = options ?? throw new ArgumentNullException(nameof(options));
-        _errorMessages = errorMessages ?? throw new ArgumentNullException(nameof(errorMessages));
+        _logger = logger;
+        _options = options.Value;
+        _errorMessages = errorMessages;
+        _metadataBuilder = metadataBuilder;
     }
 
     /// <summary>
@@ -89,14 +74,14 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
         // Check if this request should be excluded from error wrapping
-        if (ShouldExcludeRequest(context))
+        if (!_options.WrapErrorResponses || RequestFilter.IsExcluded(context, _options))
         {
             await next(context);
             return;
         }
 
         // Initialize request tracking for error scenarios
-        var errorTrackingData = InitializeErrorTracking(context);
+        _metadataBuilder.Track(context);
 
         try
         {
@@ -111,7 +96,6 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
                 _errorMessages.GetValidationErrorMessage(),
                 exception.Errors.Values.SelectMany(x => x).ToList(),
                 HttpStatusCode.BadRequest,
-                errorTrackingData,
                 shouldLogAsError: false);
         }
         catch (NotFoundException exception)
@@ -122,7 +106,6 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
                 _errorMessages.GetNotFoundErrorMessage(),
                 [exception.Message],
                 HttpStatusCode.NotFound,
-                errorTrackingData,
                 shouldLogAsError: false);
         }
         catch (ConflictException exception)
@@ -133,7 +116,6 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
                 exception.Message, // ConflictException messages are usually specific enough
                 [exception.Message],
                 HttpStatusCode.Conflict,
-                errorTrackingData,
                 shouldLogAsError: false);
         }
         catch (UnauthorizedException exception)
@@ -144,7 +126,6 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
                 _errorMessages.GetUnauthorizedAccessMessage(),
                 [exception.Message],
                 HttpStatusCode.Unauthorized,
-                errorTrackingData,
                 shouldLogAsError: false);
         }
         catch (ForbiddenAccessException exception)
@@ -155,7 +136,6 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
                 _errorMessages.GetForbiddenAccessMessage(),
                 [exception.Message],
                 HttpStatusCode.Forbidden,
-                errorTrackingData,
                 shouldLogAsError: false);
         }
         catch (BadRequestException exception)
@@ -166,7 +146,6 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
                 exception.Message,
                 [exception.Message],
                 HttpStatusCode.BadRequest,
-                errorTrackingData,
                 shouldLogAsError: false);
         }
         catch (Exceptions.TimeoutException exception)
@@ -177,7 +156,6 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
                 "The request timed out. Please try again later.",
                 [exception.Message],
                 HttpStatusCode.RequestTimeout,
-                errorTrackingData,
                 shouldLogAsError: true); // Timeouts might indicate system issues
         }
         catch (TooManyRequestsException exception)
@@ -188,7 +166,6 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
                 "Too many requests. Please slow down and try again later.",
                 [exception.Message],
                 (HttpStatusCode)429, // HTTP 429 Too Many Requests
-                errorTrackingData,
                 shouldLogAsError: false); // Rate limiting is expected behavior
         }
         catch (ServiceUnavailableException exception)
@@ -199,7 +176,6 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
                 "Service temporarily unavailable. Please try again later.",
                 [exception.Message],
                 HttpStatusCode.ServiceUnavailable,
-                errorTrackingData,
                 shouldLogAsError: true); // Service unavailability should be logged
         }
         catch (CustomHttpStatusException exception)
@@ -207,8 +183,7 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
             // Handle custom HTTP status codes
             await HandleCustomHttpStatusExceptionAsync(
                 context,
-                exception,
-                errorTrackingData);
+                exception);
         }
         catch (BusinessException exception)
         {
@@ -218,7 +193,6 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
                 _errorMessages.GetBusinessRuleViolationMessage(),
                 [exception.Message],
                 HttpStatusCode.BadRequest,
-                errorTrackingData,
                 shouldLogAsError: false); // Business rule violations are expected
         }
         catch (UnauthorizedAccessException exception)
@@ -230,7 +204,6 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
                 _errorMessages.GetUnauthorizedAccessMessage(),
                 [exception.Message],
                 HttpStatusCode.Unauthorized,
-                errorTrackingData,
                 shouldLogAsError: false);
         }
         catch (ApplicationException exception)
@@ -241,7 +214,6 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
                 _errorMessages.GetApplicationErrorMessage(),
                 [exception.Message],
                 HttpStatusCode.InternalServerError,
-                errorTrackingData,
                 shouldLogAsError: true); // Application errors should be logged
         }
         catch (Exception exception)
@@ -268,93 +240,16 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
                 message,
                 errors,
                 statusCode,
-                errorTrackingData,
                 shouldLogAsError: !isExposeMessage);
         }
-        finally
-        {
-            // Clean up tracking resources
-            if (_options.EnableExecutionTimeTracking)
-            {
-                errorTrackingData.Stopwatch?.Stop();
-            }
-        }
     }
 
-    
-    
-    /// <summary>
-    /// Determines whether a request should be excluded from error wrapping based on configuration.
-    /// This method provides early exit for requests that should handle errors in their own way.
-    /// </summary>
-    /// <param name="context">The HTTP context containing request information</param>
-    /// <returns>True if the request should be excluded from error wrapping; otherwise, false</returns>
-    /// <remarks>
-    /// The exclusion logic allows fine-grained control over which requests receive error wrapping.
-    /// This is particularly useful for endpoints that need to maintain specific error response formats
-    /// for integration purposes, such as health checks, metrics endpoints, or legacy API compatibility.
-    /// 
-    /// The path-based exclusion uses case-insensitive prefix matching for simplicity and performance.
-    /// More complex exclusion patterns can be implemented by extending this method or using the
-    /// ExcludedTypes configuration for type-based exclusions.
-    /// </remarks>
-    private bool ShouldExcludeRequest(HttpContext context)
-    {
-        // Don't wrap errors if error wrapping is disabled
-        if (!_options.WrapErrorResponses)
-            return true;
-
-        var requestPath = context.Request.Path.Value ?? string.Empty;
-
-        // Check if path is in exclusion list
-        return _options.ExcludedPaths.Any(excludedPath =>
-            requestPath.StartsWith(excludedPath, StringComparison.OrdinalIgnoreCase));
-    }
-
-    /// <summary>
-    /// Initializes error tracking data for diagnostic and metadata purposes.
-    /// This method sets up the foundation for error response metadata generation.
-    /// </summary>
-    /// <param name="context">The HTTP context to store tracking information</param>
-    /// <returns>Error tracking data structure containing timing and identification information</returns>
-    /// <remarks>
-    /// The error tracking data serves multiple purposes:
-    /// 1. Unique request identification for correlation across logs and responses
-    /// 2. Timing information for performance analysis of error scenarios
-    /// 3. Distributed tracing support through correlation IDs
-    /// 4. Consistent metadata structure between successful and error responses
-    /// 
-    /// The tracking data is stored in HttpContext.Items to ensure it's available throughout
-    /// the request processing pipeline and can be accessed by other components if needed.
-    /// </remarks>
-    private ErrorTrackingData InitializeErrorTracking(HttpContext context)
-    {
-        var requestId = Guid.NewGuid().ToString();
-        var correlationId = _options.EnableCorrelationId ? GetCorrelationId(context) : null;
-        var timestamp = _getCurrentTime();
-        var stopwatch = _options.EnableExecutionTimeTracking ? Stopwatch.StartNew() : null;
-
-        var trackingData = new ErrorTrackingData
-        {
-            RequestId = requestId,
-            CorrelationId = correlationId,
-            Timestamp = timestamp,
-            Stopwatch = stopwatch
-        };
-
-        // Store tracking data in HttpContext for consistency with filter behavior
-        context.Items["ErrorTrackingData"] = trackingData;
-
-        return trackingData;
-    }
-    
     /// <summary>
     /// Handles CustomHttpStatusException with support for custom HTTP status codes while maintaining
     /// the structured error response format and error code extraction functionality.
     /// </summary>
     /// <param name="context">The HTTP context for the current request</param>
     /// <param name="exception">The CustomHttpStatusException containing custom status code information</param>
-    /// <param name="trackingData">Error tracking data for metadata generation</param>
     /// <returns>A task representing the asynchronous custom exception handling operation</returns>
     /// <remarks>
     /// This specialized handling method enables applications to use any HTTP status code while
@@ -376,9 +271,15 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
     /// </remarks>
     private async Task HandleCustomHttpStatusExceptionAsync(
         HttpContext context,
-        CustomHttpStatusException exception,
-        ErrorTrackingData trackingData)
+        CustomHttpStatusException exception)
     {
+        if (context.Response.HasStarted)
+        {
+            _logger.LogWarning("Response for request {RequestId} has already started; the error envelope cannot be written.",
+                context.TraceIdentifier);
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception).Throw();
+        }
+
         // Determine logging level based on HTTP status code
         var shouldLogAsError = exception.HttpStatusCode >= 500;
         
@@ -389,12 +290,12 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
         if (shouldLogAsError)
         {
             _logger.LogError(exception, "Custom HTTP status error {StatusCode} processing request {RequestId}: {Message}",
-                exception.HttpStatusCode, trackingData.RequestId, exception.Message);
+                exception.HttpStatusCode, context.TraceIdentifier, exception.Message);
         }
         else
         {
             _logger.LogInformation("Request {RequestId} resulted in custom status {StatusCode}: {Message}",
-                trackingData.RequestId, exception.HttpStatusCode, exception.Message);
+                context.TraceIdentifier, exception.HttpStatusCode, exception.Message);
         }
 
         // Create the error response with metadata
@@ -411,7 +312,7 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
         }
 
         // Build and attach metadata
-        errorResponse.Metadata = await BuildErrorMetadata(context, trackingData);
+        errorResponse.Metadata = await _metadataBuilder.BuildAsync(context, null, null, null);
 
         // Set response properties with custom status code
         context.Response.StatusCode = exception.HttpStatusCode;
@@ -424,7 +325,7 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
         catch (Exception writeException)
         {
             _logger.LogError(writeException, "Failed to write custom status error response for request {RequestId}",
-                trackingData.RequestId);
+                context.TraceIdentifier);
         }
     }
 
@@ -438,7 +339,6 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
     /// <param name="userMessage">User-friendly error message from configuration</param>
     /// <param name="errors">List of specific error messages</param>
     /// <param name="statusCode">HTTP status code to return</param>
-    /// <param name="trackingData">Request tracking data for metadata generation</param>
     /// <param name="shouldLogAsError">Whether this exception should be logged as an error level</param>
     /// <returns>A task representing the asynchronous exception handling operation</returns>
     /// <remarks>
@@ -465,19 +365,25 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
         string userMessage,
         List<string> errors,
         HttpStatusCode statusCode,
-        ErrorTrackingData trackingData,
         bool shouldLogAsError = true)
     {
+        if (context.Response.HasStarted)
+        {
+            _logger.LogWarning("Response for request {RequestId} has already started; the error envelope cannot be written.",
+                context.TraceIdentifier);
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception).Throw();
+        }
+
         // Log the exception based on its severity and type
         if (shouldLogAsError)
         {
             _logger.LogError(exception, "Error processing request {RequestId}: {Message}",
-                trackingData.RequestId, userMessage);
+                context.TraceIdentifier, userMessage);
         }
         else
         {
             _logger.LogInformation("Request {RequestId} resulted in expected error: {Message}",
-                trackingData.RequestId, userMessage);
+                context.TraceIdentifier, userMessage);
         }
 
         // Create the error response with metadata
@@ -494,7 +400,7 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
         }
 
         // Build and attach metadata if enabled
-        errorResponse.Metadata = await BuildErrorMetadata(context, trackingData);
+        errorResponse.Metadata = await _metadataBuilder.BuildAsync(context, null, null, null);
 
         // Set response properties and send the response
         context.Response.StatusCode = (int)statusCode;
@@ -509,7 +415,7 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
             // If we can't write the structured response, log the issue but don't throw
             // This prevents infinite exception loops
             _logger.LogError(writeException, "Failed to write error response for request {RequestId}",
-                trackingData.RequestId);
+                context.TraceIdentifier);
         }
     }
     
@@ -596,197 +502,6 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
     }
 
     /// <summary>
-    /// Builds comprehensive error metadata from request context and tracking data.
-    /// This method creates consistent metadata for error responses, mirroring the metadata
-    /// structure used by successful responses in the filter.
-    /// </summary>
-    /// <param name="context">The HTTP context containing request information</param>
-    /// <param name="trackingData">Error tracking data collected during processing</param>
-    /// <returns>A task containing the complete error response metadata</returns>
-    /// <remarks>
-    /// The error metadata provides valuable information for debugging, monitoring, and analytics:
-    /// 1. Request identification and timing for performance analysis
-    /// 2. API version and routing information for endpoint analytics
-    /// 3. Database query statistics for performance optimization
-    /// 4. Client information for debugging and security analysis
-    /// 5. Correlation data for distributed tracing and log correlation
-    /// 
-    /// The metadata structure is identical to successful responses, ensuring consistency
-    /// in monitoring tools and client applications that process API responses.
-    /// </remarks>
-    private Task<ResponseMetadata> BuildErrorMetadata(HttpContext context, ErrorTrackingData trackingData)
-    {
-        var request = context.Request;
-
-        var metadata = new ResponseMetadata
-        {
-            RequestId = trackingData.RequestId,
-            Timestamp = trackingData.Timestamp,
-            Path = request.Path.Value ?? "",
-            Method = request.Method,
-            Version = GetApiVersion(context)
-        };
-
-        // Conditionally add metadata based on configuration options
-        if (_options.EnableCorrelationId)
-        {
-            metadata.CorrelationId = trackingData.CorrelationId;
-        }
-
-        if (_options.EnableExecutionTimeTracking && trackingData.Stopwatch != null)
-        {
-            metadata.ExecutionTimeMs = trackingData.Stopwatch.ElapsedMilliseconds;
-        }
-
-        if (_options.EnableQueryStatistics)
-        {
-            metadata.Query = ExtractQueryMetadata(context);
-        }
-
-        // Always extract additional metadata for error scenarios (helpful for debugging)
-        metadata.Additional = ExtractAdditionalMetadata(context);
-
-        return Task.FromResult(metadata);
-    }
-
-    /// <summary>
-    /// Extracts database query statistics from HttpContext items for error analysis.
-    /// This information can be valuable for understanding performance issues that led to errors.
-    /// </summary>
-    /// <param name="context">The HTTP context containing query statistics</param>
-    /// <returns>Query metadata if available; otherwise, null</returns>
-    /// <remarks>
-    /// Query statistics in error scenarios can provide crucial insights into whether database
-    /// performance issues contributed to the error condition. This is particularly valuable for:
-    /// - Identifying timeout scenarios caused by slow queries
-    /// - Understanding resource contention issues
-    /// - Debugging transaction-related problems
-    /// - Analyzing query patterns that lead to exceptions
-    /// 
-    /// The statistics are populated by Entity Framework interceptors and provide the same
-    /// level of detail as successful requests for consistent performance analysis.
-    /// </remarks>
-    private static QueryMetadata? ExtractQueryMetadata(HttpContext context)
-    {
-        if (context.Items["QueryStats"] is not Dictionary<string, object> queryStats)
-            return null;
-
-        return new QueryMetadata
-        {
-            DatabaseQueriesCount = (int)queryStats.GetValueOrDefault("QueriesCount", 0),
-            DatabaseExecutionTimeMs = (long)queryStats.GetValueOrDefault("ExecutionTimeMs", 0L),
-            CacheHits = (int)queryStats.GetValueOrDefault("CacheHits", 0),
-            CacheMisses = (int)queryStats.GetValueOrDefault("CacheMisses", 0),
-            ExecutedQueries = queryStats.GetValueOrDefault("ExecutedQueries") as string[]
-        };
-    }
-
-    /// <summary>
-    /// Extracts additional request metadata for error analysis and debugging purposes.
-    /// This information can be crucial for diagnosing issues in production environments.
-    /// </summary>
-    /// <param name="context">The HTTP context containing request information</param>
-    /// <returns>Dictionary of additional metadata if any is found; otherwise, null</returns>
-    /// <remarks>
-    /// Additional metadata in error scenarios provides comprehensive context for debugging:
-    /// 1. Request characteristics (size, user agent) for understanding client behavior
-    /// 2. Client identification (IP address) for security analysis and rate limiting
-    /// 3. Authentication context for permission-related error analysis  
-    /// 4. Custom headers for application-specific debugging information
-    /// 
-    /// This metadata is particularly valuable in production environments where reproducing
-    /// errors can be challenging, providing the context needed for effective debugging.
-    /// </remarks>
-    private static Dictionary<string, object>? ExtractAdditionalMetadata(HttpContext context)
-    {
-        var additional = new Dictionary<string, object>();
-
-        // Add request size information
-        if (context.Request.ContentLength.HasValue)
-        {
-            additional["RequestSizeBytes"] = context.Request.ContentLength.Value;
-        }
-
-        // Add user agent information for client analysis
-        var userAgent = context.Request.Headers.UserAgent.FirstOrDefault();
-        if (!string.IsNullOrEmpty(userAgent))
-        {
-            additional["UserAgent"] = userAgent;
-        }
-
-        // Add client IP for security analysis
-        var clientIp = context.Connection.RemoteIpAddress?.ToString();
-        if (!string.IsNullOrEmpty(clientIp))
-        {
-            additional["ClientIP"] = clientIp;
-        }
-
-        // Add custom headers for debugging
-        var customHeaders = context.Request.Headers
-            .Where(h => h.Key.StartsWith("X-Custom-", StringComparison.OrdinalIgnoreCase))
-            .ToDictionary(h => h.Key, object (h) => h.Value.ToString());
-
-        foreach (var header in customHeaders)
-        {
-            additional[header.Key] = header.Value;
-        }
-
-        // Add authentication information if available (useful for auth-related errors)
-        if (context.User?.Identity?.Name != null)
-        {
-            additional["AuthenticatedUser"] = context.User.Identity.Name;
-        }
-
-        return additional.Count > 0 ? additional : null;
-    }
-
-    /// <summary>
-    /// Extracts or generates a correlation ID for error tracking across distributed systems.
-    /// This method ensures error responses maintain the same correlation tracking as successful responses.
-    /// </summary>
-    /// <param name="context">The HTTP context containing request headers</param>
-    /// <returns>The correlation ID for this request</returns>
-    /// <remarks>
-    /// Correlation ID extraction follows a priority hierarchy to ensure consistent tracing:
-    /// 1. Use existing X-Correlation-ID header if provided by the client
-    /// 2. Fall back to ASP.NET Core's TraceIdentifier for built-in tracing
-    /// 3. Generate a new GUID if no existing identifier is available
-    /// 
-    /// This approach ensures compatibility with existing distributed tracing systems
-    /// while providing fallback identification for standalone applications.
-    /// </remarks>
-    private static string GetCorrelationId(HttpContext context)
-    {
-        return context.Request.Headers["X-Correlation-ID"].FirstOrDefault()
-               ?? context.TraceIdentifier
-               ?? Guid.NewGuid().ToString();
-    }
-
-    /// <summary>
-    /// Extracts API version information from request headers or query parameters.
-    /// This method ensures error responses include version information for API analytics.
-    /// </summary>
-    /// <param name="context">The HTTP context containing version information</param>
-    /// <returns>The API version string</returns>
-    /// <remarks>
-    /// API version extraction supports multiple common versioning approaches:
-    /// 1. Header-based versioning using X-API-Version header
-    /// 2. Query parameter versioning using the 'version' parameter
-    /// 3. Default to "1.0" if no version information is provided
-    /// 
-    /// Version information in error responses is valuable for:
-    /// - Understanding which API version generated specific error patterns
-    /// - Supporting multiple API versions with different error handling behaviors
-    /// - Providing version-specific error messaging or handling logic
-    /// </remarks>
-    private static string GetApiVersion(HttpContext context)
-    {
-        return context.Request.Headers["X-API-Version"].FirstOrDefault()
-               ?? context.Request.Query["version"].FirstOrDefault()
-               ?? "1.0";
-    }
-
-    /// <summary>
     /// Creates a safe error message from an exception, preventing sensitive information leakage
     /// while providing meaningful error communication. This enhanced version provides more
     /// comprehensive exception type mapping for better user experience.
@@ -812,41 +527,4 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
         };
     }
 
-    /// <summary>
-    /// Internal data structure for tracking error-specific information throughout the middleware lifecycle.
-    /// This class encapsulates all the timing and identification data needed for error metadata generation.
-    /// </summary>
-    /// <remarks>
-    /// The error tracking data provides a centralized structure for managing all error-related
-    /// metadata throughout the exception handling process. This includes:
-    /// 1. Unique request identification for correlation and debugging
-    /// 2. Distributed tracing support through correlation IDs
-    /// 3. Timing information for performance analysis of error scenarios
-    /// 4. Consistent data structure for metadata generation
-    /// 
-    /// The class is designed to be lightweight and focused solely on tracking information,
-    /// without any behavior or complex logic that might introduce additional error scenarios.
-    /// </remarks>
-    private class ErrorTrackingData
-    {
-        /// <summary>
-        /// Unique identifier for this request, used for correlation across logs and responses.
-        /// </summary>
-        public string RequestId { get; set; } = string.Empty;
-
-        /// <summary>
-        /// Correlation ID for distributed tracing, may span multiple services.
-        /// </summary>
-        public string? CorrelationId { get; set; }
-
-        /// <summary>
-        /// Timestamp when error processing began, used for metadata consistency.
-        /// </summary>
-        public DateTime Timestamp { get; set; }
-
-        /// <summary>
-        /// Stopwatch for tracking error processing time, helps identify performance issues.
-        /// </summary>
-        public Stopwatch? Stopwatch { get; set; }
-    }
 }

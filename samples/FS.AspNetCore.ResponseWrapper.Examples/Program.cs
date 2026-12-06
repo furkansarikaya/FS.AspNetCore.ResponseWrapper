@@ -12,7 +12,6 @@ builder.Services.AddOpenApi();
 
 builder.Services.AddResponseWrapper(options =>
 {
-    options.DateTimeProvider = () => DateTime.Now;
     options.EnableQueryStatistics = builder.Environment.EnvironmentName != "Production";
 
     // Exclude specific paths from wrapping

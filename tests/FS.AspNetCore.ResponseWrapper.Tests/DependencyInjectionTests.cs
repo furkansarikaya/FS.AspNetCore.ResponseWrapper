@@ -39,8 +39,49 @@ public sealed class DependencyInjectionTests
 
         using var provider = services.BuildServiceProvider();
         var mvc = provider.GetRequiredService<IOptions<MvcOptions>>().Value;
-        mvc.Filters.Count(f => f is TypeFilterAttribute t && t.ImplementationType == typeof(ApiResponseWrapperFilter))
+        mvc.Filters.Count(f => f is ServiceFilterAttribute t && t.ServiceType == typeof(ApiResponseWrapperFilter))
             .ShouldBe(1);
+    }
+
+    [Fact]
+    public void AddResponseWrapper_CalledTwice_AddsFilterOnceAndKeepsBothConfigurations()
+    {
+        var services = new ServiceCollection().AddLogging();
+
+        services.AddResponseWrapper(o => o.EnableCorrelationId = false);
+        services.AddResponseWrapper(o => o.IncludeUserAgent = true);
+
+        using var provider = services.BuildServiceProvider();
+        var mvc = provider.GetRequiredService<IOptions<MvcOptions>>().Value;
+        mvc.Filters.Count(f => f is ServiceFilterAttribute t && t.ServiceType == typeof(ApiResponseWrapperFilter)).ShouldBe(1);
+        var options = provider.GetRequiredService<ResponseWrapperOptions>();
+        options.EnableCorrelationId.ShouldBeFalse();
+        options.IncludeUserAgent.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void AddResponseWrapper_ConfigureOptionsAfterRegistration_IsHonored()
+    {
+        var services = new ServiceCollection().AddLogging();
+
+        services.AddResponseWrapper();
+        services.Configure<ResponseWrapperOptions>(o => o.DefaultApiVersion = "2.0");
+
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<ResponseWrapperOptions>().DefaultApiVersion.ShouldBe("2.0");
+    }
+
+    [Theory]
+    [InlineData("health")]
+    [InlineData("")]
+    public void AddResponseWrapper_ExcludedPathWithoutLeadingSlash_FailsValidation(string path)
+    {
+        var services = new ServiceCollection().AddLogging();
+
+        services.AddResponseWrapper(o => o.ExcludedPaths = [path]);
+
+        using var provider = services.BuildServiceProvider();
+        Should.Throw<OptionsValidationException>(() => provider.GetRequiredService<IOptions<ResponseWrapperOptions>>().Value);
     }
 
     [Fact]

@@ -42,7 +42,7 @@ public class ResponseMetadata
     /// The UTC timestamp when the response was created. Using UTC ensures consistency
     /// across different time zones and simplifies time-based analysis and correlation.
     /// </value>
-    public DateTime Timestamp { get; set; } = DateTime.UtcNow;
+    public DateTime Timestamp { get; set; }
     
     /// <summary>
     /// Gets or sets the total time spent processing the request, measured in milliseconds.
