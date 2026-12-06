@@ -130,11 +130,11 @@ internal sealed class ResponseWrapperOperationFilter(
         return new() { [ProblemContentType] = new OpenApiMediaType { Schema = problem } };
     }
 
-    // ExcludedPaths entries are request paths ("/health"): whole segments, case-insensitive, like the runtime.
+    // ExcludedPaths entries are request paths ("/health"): the runtime rule, ResponseWrapperEndpoints.IsExcludedPath.
     private bool IsExcludedPath(Microsoft.AspNetCore.Mvc.ApiExplorer.ApiDescription api)
     {
         var path = new PathString("/" + api.RelativePath?.Split('?')[0].TrimStart('/'));
-        return _wrapper.ExcludedPaths.Any(excluded => path.StartsWithSegments(excluded, StringComparison.OrdinalIgnoreCase));
+        return ResponseWrapperEndpoints.IsExcludedPath(path, _wrapper);
     }
 
     private bool IsExcludedType(Type type) => _wrapper.ExcludedTypes.Any(excluded => excluded.IsAssignableFrom(type));

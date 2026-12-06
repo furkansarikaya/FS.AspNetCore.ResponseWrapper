@@ -16,7 +16,8 @@ namespace FS.AspNetCore.ResponseWrapper.Filters;
 /// <item>a successful <see cref="ObjectResult"/> → success envelope; the result object is kept, so status code,
 /// headers (for example <c>Location</c> of <c>CreatedAtAction</c>) and content negotiation behave as before;</item>
 /// <item><see cref="Result{T}"/> / <see cref="Result"/> → success envelope with the value, or error response;</item>
-/// <item>results with status ≥ 400 (with or without body, ProblemDetails, model validation) → error response.</item>
+/// <item>results with status ≥ 400 (with or without body, ProblemDetails, model validation) → error response;</item>
+/// <item>results implementing <see cref="ISpecialResult"/> → executed as they are.</item>
 /// </list>
 /// </summary>
 /// <remarks>
@@ -45,7 +46,11 @@ internal sealed class ApiResponseWrapperFilter(
 
     public async Task OnResultExecutionAsync(ResultExecutingContext context, ResultExecutionDelegate next)
     {
-        if (context.Result is ObjectResult { Value: IResultEnvelope result } resultObject)
+        if (context.Result is ISpecialResult)
+        {
+            // The result owns its response: no envelope, no error wrapping.
+        }
+        else if (context.Result is ObjectResult { Value: IResultEnvelope result } resultObject)
         {
             await ApplyResultAsync(context, resultObject, result);
         }
@@ -90,7 +95,7 @@ internal sealed class ApiResponseWrapperFilter(
         }
 
         var value = result.HasValue ? result.Value : null;
-        if (_options.WrapSuccessResponses && AppliesTo(context) && (value is null || !composer.IsEnvelope(value)))
+        if (_options.WrapSuccessResponses && AppliesTo(context) && !composer.IsWrittenAsIs(value, result.ValueType))
         {
             var envelope = await composer.ComposeSuccessAsync(value, context.HttpContext, overrides, result.ValueType);
             objectResult.Value = envelope;

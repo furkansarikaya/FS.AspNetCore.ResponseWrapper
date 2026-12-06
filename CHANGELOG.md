@@ -25,8 +25,8 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
 - Core: Minimal API support with `.WithResponseWrapper()` / `.SkipResponseWrapper()` on endpoints and groups. Typed
   results keep their status and `Location`, `Results<...>` unions are unwrapped, problem/validation/status results
   become error envelopes, files/streams/redirects pass through, `null` becomes `204`.
-- Core: `ResponseWrapperEndpointMetadata`, `ResponseWrapperEndpoints.IsWrapped(...)` and
-  `ResponseWrapperEndpoints.GetPageItemType(...)` for OpenAPI add-ons.
+- Core: `ResponseWrapperEndpointMetadata`, `ResponseWrapperEndpoints.IsWrapped(...)`,
+  `ResponseWrapperEndpoints.IsExcludedPath(...)` and `ResponseWrapperEndpoints.GetPageItemType(...)` for OpenAPI add-ons.
 - Core: `IResponseContext` (scoped) and `HttpContext.GetResponseContext()` to set `message`, `statusCode`, `metadata`
   and `pagination` from any layer. Precedence: `Result.With*()` > `IResponseContext` > `IHas*` > defaults.
 - Core: `IPagedResult<T>`, `options.MapPagination<TSource, TItem>()` for page types you do not own,
@@ -83,7 +83,13 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
 - Core: `IPagedResult.TotalItems`, `PagedResult<T>.TotalItems` and `PaginationMetadata.TotalItems` are `long`;
   `CleanPagedResult<T>.Items` is `IEnumerable<T>`; `PagedResult<T>` implements `IPagedResult<T>`.
 - Core: `ValidationException` takes `IReadOnlyDictionary<string, string[]>` or property/message pairs.
-- Core: `GlobalExceptionHandlingMiddleware` is `[Obsolete]`; use `app.UseExceptionHandler()`.
+- Core: `GlobalExceptionHandlingMiddleware` is `[Obsolete]`; use `app.UseExceptionHandler()`. It follows the same
+  rules: exceptions from endpoints that are not wrapped become ProblemDetails.
+- Core: `ErrorMessageConfiguration` moved from the global namespace to `FS.AspNetCore.ResponseWrapper.Models`.
+- Core: `CustomHttpStatusException` constructors throw `ArgumentOutOfRangeException` for a status outside 400–599, the
+  range `MapException` and `Error.Custom` accept.
+- Core: `ValidationException(errors, message)` — the message, when given, is the response `message` (ProblemDetails
+  `title`) instead of the configured validation message.
 - Core: `ApiResponseWrapperFilter` and `PaginationDetectionHelper` are internal.
 - Transformation: masking is a System.Text.Json contract modifier — it covers nested objects, collections and records,
   inside and outside the envelope, in MVC and Minimal APIs. `[Mask]` on a non-string property throws.
@@ -136,7 +142,16 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
 - Objects whose properties were removed were serialized PascalCase instead of with the application's naming policy.
 - `[SkipApiResponseWrapper]` was not honoured.
 - `IResponseTransformer` implementations never ran.
-- `ExcludedPaths` matched raw prefixes (`/api/use` excluded `/api/users`).
+- `ExcludedPaths` matched raw prefixes (`/api/use` excluded `/api/users`); an entry with a trailing slash (`/api/`)
+  excluded nothing below it.
+- `ExcludedTypes` was ignored for the value of a `Result<T>` success (MVC and Minimal APIs).
+- `ISpecialResult` had no effect; results implementing it are now never wrapped (MVC results and Minimal API `IResult`s).
+- `Result.Bind` on a success dropped the `With*` values set before it; they are carried over, and values set on the
+  bound result win per field.
+- ProblemDetails written for a controller without `[ApiController]` (a `Result` failure, or the obsolete middleware) had
+  an empty body.
+- XML docs of `IResponseEnricher` and `IMetadataProvider` described failures as failing the request and listed order
+  ranges for enrichers that no longer exist; `ErrorMessageConfiguration` promised placeholder substitution.
 - Calling `AddResponseWrapper` twice registered the filter twice; options set through
   `services.Configure<ResponseWrapperOptions>` were ignored.
 - Duck-typed pagination reshaped any type with the paging property names and dropped its other properties;

@@ -33,7 +33,7 @@ namespace FS.AspNetCore.ResponseWrapper.Extensibility;
 ///
 /// <para><strong>Execution Timing:</strong></para>
 /// <para>
-/// Metadata providers are invoked during the <c>BuildResponseMetadata</c> phase, which occurs
+/// Metadata providers are invoked while the envelope's metadata is built, which occurs
 /// after action execution completes but before enrichers run. This means providers can access
 /// the final response data but cannot add HTTP headers (use <see cref="IResponseEnricher"/> for headers).
 /// </para>
@@ -46,7 +46,7 @@ namespace FS.AspNetCore.ResponseWrapper.Extensibility;
 ///
 /// <para><strong>Performance Considerations:</strong></para>
 /// <para>
-/// Metadata providers execute synchronously in the response pipeline. Heavy computations or
+/// Metadata providers are awaited one after another for every envelope. Heavy computations or
 /// I/O operations should be avoided. Consider caching computed values or using fast lookups.
 /// </para>
 /// </remarks>
@@ -79,13 +79,14 @@ namespace FS.AspNetCore.ResponseWrapper.Extensibility;
 ///     }
 /// }
 ///
-/// // Register in Startup/Program.cs
-/// services.AddSingleton&lt;IMetadataProvider, CacheMetadataProvider&gt;();
-/// services.AddResponseWrapper(options =>
-/// {
-///     options.MetadataProviders.Add(
-///         serviceProvider.GetRequiredService&lt;CacheMetadataProvider&gt;());
-/// });
+/// // Register in Program.cs: providers are read from options, not resolved as services.
+/// // A provider without dependencies:
+/// services.AddResponseWrapper(options =&gt; options.MetadataProviders.Add(new RegionMetadataProvider()));
+///
+/// // A provider with dependencies: register it, then add the resolved instance to the options.
+/// services.AddSingleton&lt;CacheMetadataProvider&gt;();
+/// services.AddOptions&lt;ResponseWrapperOptions&gt;()
+///     .Configure&lt;CacheMetadataProvider&gt;((options, provider) =&gt; options.MetadataProviders.Add(provider));
 /// </code>
 /// </example>
 public interface IMetadataProvider
@@ -173,16 +174,12 @@ public interface IMetadataProvider
     /// <item><description>
     /// Cache expensive computations in HttpContext.Items if used by multiple providers.
     /// </description></item>
-    /// <item><description>
-    /// Handle exceptions gracefully. Unhandled exceptions will cause the entire request to fail.
-    /// </description></item>
     /// </list>
     ///
     /// <para><strong>Error Handling:</strong></para>
     /// <para>
-    /// If this method throws an exception, it will propagate up and cause the request
-    /// to fail. Implementations should catch and log exceptions internally if they want
-    /// to allow the request to proceed even if metadata collection fails.
+    /// If this method throws, the exception is logged and the provider is skipped: the response is
+    /// sent without its metadata. <see cref="OperationCanceledException"/> always propagates.
     /// </para>
     /// </remarks>
     Task<Dictionary<string, object>?> GetMetadataAsync(HttpContext context);

@@ -135,11 +135,15 @@ public sealed class Result<T> : IResultEnvelope, IResult, IConvertToActionResult
             : Result<TOut>.Create(default, _error, _overrides);
     }
 
-    /// <summary>Chains an operation that can fail; a failure is passed through.</summary>
+    /// <summary>
+    /// Chains an operation that can fail; a failure is passed through. Envelope fields set so far are carried
+    /// into the next result; fields the next result sets win per field (metadata per key). <c>Message</c>,
+    /// <c>StatusCode</c> and <c>HttpStatus</c> describe a success, so they carry over only when the next result succeeds.
+    /// </summary>
     public Result<TOut> Bind<TOut>(Func<T, Result<TOut>> bind)
     {
         ArgumentNullException.ThrowIfNull(bind);
-        return IsSuccess ? bind(_value!) : Result<TOut>.Create(default, _error, _overrides);
+        return IsSuccess ? bind(_value!).After(_overrides) : Result<TOut>.Create(default, _error, _overrides);
     }
 
     /// <summary>Writes the envelope (or error response) when a minimal API endpoint returns this result.</summary>
@@ -157,6 +161,10 @@ public sealed class Result<T> : IResultEnvelope, IResult, IConvertToActionResult
     }
 
     internal static Result<T> Create(T? value, Error? error, EnvelopeOverrides overrides) => new(value, error, overrides);
+
+    /// <summary>This result with the envelope fields of the result it was bound from carried over.</summary>
+    internal Result<T> After(EnvelopeOverrides previous) =>
+        ReferenceEquals(previous, EnvelopeOverrides.None) ? this : With(previous.Then(_overrides, IsSuccess));
 
     private Result<T> With(EnvelopeOverrides overrides) => new(_value, _error, overrides);
 }
@@ -266,18 +274,26 @@ public sealed class Result : IResultEnvelope, IResult, IConvertToActionResult, I
             : Result<TOut>.Create(default, _error, _overrides);
     }
 
-    /// <summary>Chains an operation that can fail; a failure is passed through.</summary>
+    /// <summary>
+    /// Chains an operation that can fail; a failure is passed through. Envelope fields set so far are carried
+    /// into the next result; fields the next result sets win per field (metadata per key). <c>Message</c>,
+    /// <c>StatusCode</c> and <c>HttpStatus</c> describe a success, so they carry over only when the next result succeeds.
+    /// </summary>
     public Result Bind(Func<Result> bind)
     {
         ArgumentNullException.ThrowIfNull(bind);
-        return IsSuccess ? bind() : this;
+        return IsSuccess ? bind().After(_overrides) : this;
     }
 
-    /// <summary>Chains an operation that returns a value and can fail; a failure is passed through.</summary>
+    /// <summary>
+    /// Chains an operation that returns a value and can fail; a failure is passed through. Envelope fields set so far are carried
+    /// into the next result; fields the next result sets win per field (metadata per key). <c>Message</c>,
+    /// <c>StatusCode</c> and <c>HttpStatus</c> describe a success, so they carry over only when the next result succeeds.
+    /// </summary>
     public Result<TOut> Bind<TOut>(Func<Result<TOut>> bind)
     {
         ArgumentNullException.ThrowIfNull(bind);
-        return IsSuccess ? bind() : Result<TOut>.Create(default, _error, _overrides);
+        return IsSuccess ? bind().After(_overrides) : Result<TOut>.Create(default, _error, _overrides);
     }
 
     /// <summary>Writes the envelope (or error response) when a minimal API endpoint returns this result.</summary>
@@ -292,6 +308,10 @@ public sealed class Result : IResultEnvelope, IResult, IConvertToActionResult, I
         ArgumentNullException.ThrowIfNull(builder);
         builder.Metadata.Add(ResponseWrapperEndpointMetadata.Instance);
     }
+
+    /// <summary>This result with the envelope fields of the result it was bound from carried over.</summary>
+    internal Result After(EnvelopeOverrides previous) =>
+        ReferenceEquals(previous, EnvelopeOverrides.None) ? this : With(previous.Then(_overrides, IsSuccess));
 
     private Result With(EnvelopeOverrides overrides) => new(_error, overrides);
 }
@@ -318,6 +338,19 @@ internal sealed record EnvelopeOverrides(
     int? HttpStatus)
 {
     public static readonly EnvelopeOverrides None = new(null, null, ImmutableDictionary<string, object?>.Empty, null);
+
+    /// <summary>
+    /// The fields of a result bound after this one: <paramref name="next"/> wins per field (metadata per key).
+    /// Success fields (message, code, HTTP status) carry over only into a successful <paramref name="next"/>; a failure
+    /// takes them from its error.
+    /// </summary>
+    public EnvelopeOverrides Then(EnvelopeOverrides next, bool nextSucceeded)
+    {
+        var metadata = Metadata.SetItems(next.Metadata);
+        return nextSucceeded
+            ? new EnvelopeOverrides(next.Message ?? Message, next.StatusCode ?? StatusCode, metadata, next.HttpStatus ?? HttpStatus)
+            : next with { Metadata = metadata };
+    }
 
     public static void EnsureSuccessStatus(bool isSuccess, int httpStatus)
     {

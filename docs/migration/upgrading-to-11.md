@@ -132,7 +132,7 @@ by its name).
 |---|---|---|
 | Incoming `X-Correlation-ID` | echoed as received | used only if 1–128 chars of `A–Z a–z 0–9 - _ . : / + =`; else the W3C trace id |
 | Correlation id response header | — | returned in `X-Correlation-ID` (`CorrelationIdHeaderName`) |
-| `ExcludedPaths` | raw prefix: `/api/use` also excluded `/api/users` | whole segments: `/api/use` excludes only `/api/use` and below |
+| `ExcludedPaths` | raw prefix: `/api/use` also excluded `/api/users` | whole segments: `/api/use` excludes only `/api/use` and below; a trailing `/` is ignored |
 | `ExcludedPaths` entry without leading `/` | silently never matched | startup error |
 | `ExcludedTypes` | exact type match | the type and derived types |
 | `[ApiController]` | class level only | class or assembly level; `WrapOnlyApiControllers = false` wraps all controllers |
@@ -186,6 +186,7 @@ are not recognised as pages. Implement `IPagedResult<T>` or register `MapPaginat
 | any other 500 | type-specific phrase in `errors` | configured message; code per type (`INVALID_ARGUMENT`, `INVALID_OPERATION`, `NOT_SUPPORTED`, `TIMEOUT`, `INTERNAL_ERROR`) |
 | `TimeoutException`, `TooManyRequestsException`, `ServiceUnavailableException` | hard-coded messages | configurable: `TimeoutErrorMessage`, `TooManyRequestsErrorMessage`, `ServiceUnavailableErrorMessage` (same default texts) |
 | 4xx exceptions | logged at `Information` | logged at `Debug` (5xx at `Error`) |
+| `CustomHttpStatusException` | any status accepted | status must be 400–599; anything else throws `ArgumentOutOfRangeException` from the constructor |
 
 To show a specific exception's text again, register it with `exposeMessage: true`:
 
@@ -235,11 +236,13 @@ go through the ResponseWrapper exception handler and are written as ProblemDetai
 | `PagedResult<T>.TotalItems`, `PaginationMetadata.TotalItems` `int` | `long` |
 | `CleanPagedResult<T>.Items` `List<T>` | `IEnumerable<T>` |
 | `ResponseMetadata.Timestamp` defaulted to `DateTime.UtcNow` | set from `TimeProvider` |
+| `ErrorMessageConfiguration` in the global namespace | `FS.AspNetCore.ResponseWrapper.Models`; add `using FS.AspNetCore.ResponseWrapper.Models;` |
+| `new CustomHttpStatusException(message, status)` with a status outside 400–599 | use a status in 400–599; for a success status return a result instead of throwing |
 
 Added (non-breaking): `Result`, `Result<T>`, `Error`, `ErrorType`, `IResponseContext`, `HttpContext.GetResponseContext()`,
 `IPagedResult<T>`, `ApiResponse<T>.ValidationErrors`, `ErrorResponseFormat`, `WithResponseWrapper()`,
 `SkipResponseWrapper()`, `ResponseWrapperEndpointMetadata`, `ResponseWrapperEndpoints.IsWrapped`,
-`ResponseWrapperEndpoints.GetPageItemType`,
+`ResponseWrapperEndpoints.IsExcludedPath`, `ResponseWrapperEndpoints.GetPageItemType`,
 `IResponseEnricher.IsCritical`, `IResponseTransformer.Stage`, and the options `MapException`, `MapErrorType`,
 `MapPagination`, `ErrorFormat`, `WrapOnlyApiControllers`, `DefaultApiVersion`, `CorrelationIdHeaderName`,
 `EnableDuckTypedPagination`, `EnableTelemetryTags`, `IncludeClientIp`, `IncludeUserAgent`, `IncludeUserName`,

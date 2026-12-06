@@ -223,6 +223,80 @@ public sealed class ResultTests
     }
 
     [Fact]
+    public void Bind_SuccessAfterWithFields_KeepsOuterEnvelopeFields()
+    {
+        var result = Result<int>.Success(7).WithMessage("Customer found").WithStatusCode("FOUND").WithMetadata("step", "customer");
+
+        var bound = result.Bind(v => Result<string>.Success($"reservation {v}"));
+
+        bound.Value.ShouldBe("reservation 7");
+        bound.Message.ShouldBe("Customer found");
+        bound.StatusCode.ShouldBe("FOUND");
+        bound.Metadata["step"].ShouldBe("customer");
+    }
+
+    [Fact]
+    public void Bind_SuccessAfterWithHttpStatus_KeepsOuterHttpStatus()
+    {
+        var result = Result<int>.Success(7).WithHttpStatus(201);
+
+        var bound = result.Bind(v => Result<string>.Success("x"));
+
+        bound.HttpStatus.ShouldBe(201);
+    }
+
+    [Fact]
+    public void Bind_InnerSetsSameFields_InnerValuesWinPerField()
+    {
+        var result = Result<int>.Success(7).WithMessage("outer").WithStatusCode("OUTER").WithMetadata("a", 1).WithMetadata("b", 1);
+
+        var bound = result.Bind(_ => Result<string>.Success("x").WithMessage("inner").WithMetadata("b", 2).WithHttpStatus(202));
+
+        bound.Message.ShouldBe("inner");
+        bound.StatusCode.ShouldBe("OUTER");
+        bound.Metadata["a"].ShouldBe(1);
+        bound.Metadata["b"].ShouldBe(2);
+        bound.HttpStatus.ShouldBe(202);
+    }
+
+    [Fact]
+    public void Bind_InnerFailure_KeepsOuterMetadataButNotSuccessFields()
+    {
+        var result = Result<int>.Success(7).WithMessage("Customer found").WithStatusCode("FOUND").WithMetadata("step", "customer").WithHttpStatus(201);
+
+        var bound = result.Bind(_ => (Result<string>)Error.NotFound("No seats"));
+
+        bound.Error.Message.ShouldBe("No seats");
+        bound.Message.ShouldBeNull();
+        bound.StatusCode.ShouldBeNull();
+        bound.HttpStatus.ShouldBeNull();
+        bound.Metadata["step"].ShouldBe("customer");
+    }
+
+    [Fact]
+    public void NonGenericBind_SuccessAfterWithMessage_KeepsOuterEnvelopeFields()
+    {
+        var result = Result.Success().WithMessage("Validated").WithMetadata("step", "validate");
+
+        var bound = result.Bind(() => Result.Success().WithMetadata("saved", true));
+
+        bound.Message.ShouldBe("Validated");
+        bound.Metadata["step"].ShouldBe("validate");
+        bound.Metadata["saved"].ShouldBe(true);
+    }
+
+    [Fact]
+    public void NonGenericBindOfT_SuccessAfterWithMessage_KeepsOuterEnvelopeFields()
+    {
+        var result = Result.Success().WithMessage("Validated");
+
+        var bound = result.Bind(() => Result<int>.Success(4));
+
+        bound.Value.ShouldBe(4);
+        bound.Message.ShouldBe("Validated");
+    }
+
+    [Fact]
     public void NonGenericMap_Success_CreatesValueResult()
     {
         var mapped = Result.Success().WithMessage("m").Map(() => 4);

@@ -17,6 +17,28 @@ public sealed class OptionsTests
     }
 
     [Fact]
+    public async Task ExcludedPath_TrailingSlash_ExcludesPathsBelowIt()
+    {
+        await using var app = await TestApp.StartAsync(o => o.ExcludedPaths = ["/api/users/"]);
+
+        var response = await app.GetAsync("/api/users/5");
+
+        response.Has("success").ShouldBeFalse();
+        response.Json.GetProperty("id").GetInt32().ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task ExcludedPath_TrailingSlash_ErrorResponseIsNotWrapped()
+    {
+        await using var app = await TestApp.StartAsync(o => o.ExcludedPaths = ["/health/"]);
+
+        var response = await app.GetAsync("/health/boom");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        response.Body.ShouldNotContain("success");
+    }
+
+    [Fact]
     public async Task ExcludedPath_IsCaseInsensitive()
     {
         await using var app = await TestApp.StartAsync(o => o.ExcludedPaths = ["/HEALTH"]);

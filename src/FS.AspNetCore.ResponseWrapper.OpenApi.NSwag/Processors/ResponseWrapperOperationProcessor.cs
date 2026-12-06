@@ -160,7 +160,7 @@ public sealed class ResponseWrapperOperationProcessor(IServiceProvider services)
     private static bool IsExcludedPath(string path, ResponseWrapperOptions options)
     {
         var requestPath = new PathString(path.StartsWith('/') ? path : "/" + path);
-        return options.ExcludedPaths.Any(excluded => requestPath.StartsWithSegments(excluded, StringComparison.OrdinalIgnoreCase));
+        return ResponseWrapperEndpoints.IsExcludedPath(requestPath, options);
     }
 
     private JsonNamingPolicy? NamingPolicy(ApiDescription api) =>

@@ -42,6 +42,10 @@ public sealed class ErrorPathsController(IResponseContext responseContext) : Con
     public UserDto ValidationFields() => throw new ValidationException(
         new Dictionary<string, string[]> { ["email"] = ["required"], ["age"] = ["too low"] });
 
+    [HttpGet("validation-fields-message")]
+    public UserDto ValidationFieldsMessage() => throw new ValidationException(
+        new Dictionary<string, string[]> { ["email"] = ["already taken"] }, "Registration failed");
+
     [HttpGet("system-unauthorized")]
     public UserDto SystemUnauthorized() => throw new UnauthorizedAccessException("Access to C:\\secrets\\key.pem denied");
 
@@ -97,6 +101,16 @@ public sealed class ErrorPathsController(IResponseContext responseContext) : Con
     public Result<UserDto> ResultValidation() =>
         Error.Validation(new Dictionary<string, string[]> { ["email"] = ["invalid"] });
 
+    [HttpGet("result/bind")]
+    public Result<UserDto> ResultBind() =>
+        Result<int>.Success(7)
+            .WithMessage("Customer found")
+            .WithMetadata("step", "customer")
+            .Bind(id => Result<UserDto>.Success(new UserDto(id, "Ada")));
+
+    [HttpGet("result/created-excluded")]
+    public Result<UserDto> ResultCreatedExcluded() => Result<UserDto>.Success(new UserDto(9, "Grace")).WithHttpStatus(201);
+
     [HttpGet("result/no-value")]
     public Result ResultNoValue() => Result.Success().WithMessage("Deleted");
 
@@ -107,4 +121,15 @@ public sealed class ErrorPathsController(IResponseContext responseContext) : Con
         responseContext.StatusCode = "CONTEXT";
         return Result<UserDto>.Success(new UserDto(1, "Ada")).WithMessage("from result");
     }
+}
+
+/// <summary>A controller without <c>[ApiController]</c>: not wrapped while <c>WrapOnlyApiControllers</c> is on.</summary>
+[Route("plain-error-paths")]
+public sealed class PlainErrorPathsController : ControllerBase
+{
+    [HttpGet("not-found")]
+    public UserDto NotFoundError() => throw new NotFoundException("Order", 7);
+
+    [HttpGet("result-not-found")]
+    public Result<UserDto> ResultNotFound() => Error.NotFound("User 7 was not found");
 }

@@ -204,6 +204,30 @@ public sealed class EnvelopeTests
     }
 
     [Fact]
+    public async Task SpecialResult_ObjectResult_IsNotWrapped()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync("/api/envelope/special");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Has("success").ShouldBeFalse();
+        response.Json.GetProperty("name").GetString().ShouldBe("Ada");
+    }
+
+    [Fact]
+    public async Task SpecialResult_ErrorStatus_IsNotWrapped()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync("/api/envelope/special-error");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        response.Has("success").ShouldBeFalse();
+        response.Json.GetProperty("reason").GetString().ShouldBe("locked");
+    }
+
+    [Fact]
     public async Task ExcludedPath_MatchesWholeSegmentsOnly()
     {
         await using var app = await TestApp.StartAsync(o => o.ExcludedPaths = ["/api/use"]);

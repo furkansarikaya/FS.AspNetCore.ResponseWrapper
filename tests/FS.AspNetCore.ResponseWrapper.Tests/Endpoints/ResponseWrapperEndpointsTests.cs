@@ -113,4 +113,23 @@ public sealed class ResponseWrapperEndpointsTests
         Should.Throw<ArgumentNullException>(() => ResponseWrapperEndpoints.IsWrapped([], null!));
         Should.Throw<ArgumentNullException>(() => ResponseWrapperEndpoints.IsWrapped((Endpoint)null!, Defaults));
     }
+
+    [Theory]
+    [InlineData("/api/demo", "/api/demo/user", true)]
+    [InlineData("/api/demo/", "/api/demo/user", true)]
+    [InlineData("/api/demo//", "/api/demo/user", true)]
+    [InlineData("/api/demo/", "/api/demo", true)]
+    [InlineData("/API/Demo/", "/api/demo/user", true)]
+    [InlineData("/api/demo/", "/api/demonstration", false)]
+    [InlineData("/api/demo", "/api", false)]
+    [InlineData("/", "/", true)]
+    [InlineData("/", "/api", false)]
+    public void IsExcludedPath_TrailingSlashEntry_MatchesLikeEntryWithoutSlash(string excluded, string path, bool expected)
+    {
+        var options = new ResponseWrapperOptions { ExcludedPaths = [excluded] };
+
+        var isExcluded = ResponseWrapperEndpoints.IsExcludedPath(new PathString(path), options);
+
+        isExcluded.ShouldBe(expected);
+    }
 }

@@ -50,10 +50,7 @@ internal sealed class ResponseWrapperExceptionHandler(
             return false;
         }
 
-        var format = endpoint is not null && !Endpoints.ResponseWrapperEndpoints.IsWrapped(endpoint, _options)
-            ? ErrorResponseFormat.ProblemDetails
-            : (ErrorResponseFormat?)null;
-        await writer.WriteExceptionAsync(httpContext, exception, format);
+        await writer.WriteExceptionAsync(httpContext, exception, endpoint);
         return true;
     }
 }

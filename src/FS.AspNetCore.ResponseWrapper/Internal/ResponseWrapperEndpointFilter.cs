@@ -56,6 +56,7 @@ internal sealed class ResponseWrapperEndpointFilter(
         return result switch
         {
             null => _options.WrapSuccessResponses ? TypedResults.NoContent() : null,
+            Filters.ISpecialResult => result, // The result owns its response.
             IResultEnvelope => result, // Result / Result<T> write themselves as envelopes.
             IResult httpResult => await WrapHttpResultAsync(httpResult, httpContext),
             _ => await WrapValueAsync(result, httpContext),

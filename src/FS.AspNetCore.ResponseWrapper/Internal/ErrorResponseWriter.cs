@@ -2,6 +2,7 @@ using FS.AspNetCore.ResponseWrapper.Errors;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -24,11 +25,20 @@ internal sealed class ErrorResponseWriter(
     private readonly ResponseWrapperOptions _options = options.Value;
 
     /// <summary>
-    /// Describes <paramref name="exception"/> through the registry, logs it and writes the error response in
-    /// <paramref name="format"/> or the configured format.
+    /// Describes <paramref name="exception"/> through the registry, logs it and writes the error response. An
+    /// endpoint that is not wrapped (<see cref="Endpoints.ResponseWrapperEndpoints.IsWrapped(Endpoint, ResponseWrapperOptions)"/>
+    /// is false) gets ProblemDetails; a wrapped endpoint, or no endpoint (middleware or routing failures), gets the
+    /// configured format. Shared by the exception handler and the obsolete middleware.
     /// </summary>
-    public Task WriteExceptionAsync(HttpContext httpContext, Exception exception, ErrorResponseFormat? format = null)
+    /// <param name="httpContext">The request.</param>
+    /// <param name="exception">The unhandled exception.</param>
+    /// <param name="endpoint">The endpoint that threw, or <c>null</c> when none matched.</param>
+    public Task WriteExceptionAsync(HttpContext httpContext, Exception exception, Endpoint? endpoint)
     {
+        var format = endpoint is not null && !Endpoints.ResponseWrapperEndpoints.IsWrapped(endpoint, _options)
+            ? ErrorResponseFormat.ProblemDetails
+            : (ErrorResponseFormat?)null;
+
         var error = registry.Describe(exception);
         if (error.HttpStatus >= StatusCodes.Status500InternalServerError)
         {
@@ -85,18 +95,49 @@ internal sealed class ErrorResponseWriter(
         ResponseTelemetry.RecordError(httpContext, error, _options);
         var problem = CreateProblemDetails(httpContext, error, overrides);
         var service = httpContext.RequestServices.GetService<IProblemDetailsService>();
-        if (service is not null
-            && await service.TryWriteAsync(new ProblemDetailsContext
-            {
-                HttpContext = httpContext,
-                ProblemDetails = problem,
-                Exception = exception,
-            }))
+        if (service is not null && await TryWriteAsync(service, httpContext, problem, exception))
         {
             return;
         }
 
         await httpContext.Response.WriteAsJsonAsync(problem, options: null, ProblemJson, httpContext.RequestAborted);
+    }
+
+    /// <summary>
+    /// Writes through the application's <see cref="IProblemDetailsService"/>. MVC's writer claims every controller
+    /// endpoint but writes nothing for controllers without <c>[ApiController]</c>; for those the endpoint is hidden
+    /// while writing, so the default writer runs, as it does for the exception handler (which clears the endpoint).
+    /// </summary>
+    private static async ValueTask<bool> TryWriteAsync(
+        IProblemDetailsService service,
+        HttpContext httpContext,
+        ProblemDetails problem,
+        Exception? exception)
+    {
+        var endpoint = httpContext.GetEndpoint();
+        var hideEndpoint = endpoint?.Metadata.GetMetadata<ControllerAttribute>() is not null
+            && endpoint.Metadata.GetMetadata<IApiBehaviorMetadata>() is null;
+        if (hideEndpoint)
+        {
+            httpContext.SetEndpoint(null);
+        }
+
+        try
+        {
+            return await service.TryWriteAsync(new ProblemDetailsContext
+            {
+                HttpContext = httpContext,
+                ProblemDetails = problem,
+                Exception = exception,
+            });
+        }
+        finally
+        {
+            if (hideEndpoint)
+            {
+                httpContext.SetEndpoint(endpoint);
+            }
+        }
     }
 
     private ProblemDetails CreateProblemDetails(HttpContext httpContext, ErrorDescriptor error, EnvelopeOverrides? overrides)

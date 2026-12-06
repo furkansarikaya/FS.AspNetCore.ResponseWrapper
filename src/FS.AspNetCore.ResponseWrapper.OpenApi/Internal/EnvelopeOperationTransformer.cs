@@ -88,7 +88,7 @@ internal sealed class EnvelopeOperationTransformer : IOpenApiOperationTransforme
         }
 
         var path = new PathString("/" + description.RelativePath);
-        return !options.ExcludedPaths.Any(excluded => path.StartsWithSegments(excluded, StringComparison.OrdinalIgnoreCase));
+        return !ResponseWrapperEndpoints.IsExcludedPath(path, options);
     }
 
     private static async Task WrapSuccessAsync(OpenApiResponse response, int status, Scope scope)

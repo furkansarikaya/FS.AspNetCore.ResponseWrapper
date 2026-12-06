@@ -1,3 +1,5 @@
+namespace FS.AspNetCore.ResponseWrapper.Models;
+
 /// <summary>
 /// Configuration class for customizing error messages returned by the ResponseWrapper exception handler and error results.
 /// This class enables complete control over user-facing error messages while maintaining fallback
@@ -6,17 +8,11 @@
 /// <remarks>
 /// The error message configuration follows a hierarchical approach:
 /// 1. If a custom message is provided for a specific error type, it will be used
-/// 2. If no custom message is provided, a sensible default message will be used
-/// 3. All messages support placeholder substitution for dynamic content
+/// 2. If no custom message (or a blank one) is provided, a sensible default message will be used
 /// 
-/// This design ensures that the system is resilient and always provides meaningful
-/// error messages to users, while allowing complete customization for branding,
+/// Messages are used as they are: no placeholders are substituted. This design ensures that the system
+/// always provides meaningful error messages to users, while allowing customization for branding,
 /// localization, and user experience requirements.
-/// 
-/// The configuration also supports future enhancements such as:
-/// - Internationalization through resource managers
-/// - Context-aware messaging based on user roles or application state
-/// - A/B testing of error messages for user experience optimization
 /// </remarks>
 public class ErrorMessageConfiguration
 {

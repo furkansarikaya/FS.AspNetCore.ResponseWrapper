@@ -15,6 +15,9 @@ public sealed record HttpLog(string Url, int StatusCode);
 
 public sealed record FileDto(string Name, Dictionary<string, string> Metadata);
 
+/// <summary>An <see cref="ObjectResult"/> that opts out of wrapping through <see cref="ISpecialResult"/>.</summary>
+public sealed class SpecialObjectResult(object value) : ObjectResult(value), ISpecialResult;
+
 public sealed class OrderResult : IHasStatusCode, IHasMessage
 {
     public string? OrderId { get; set; }
@@ -118,6 +121,12 @@ public sealed class EnvelopeController(IResponseContext responseContext) : Contr
 
     [HttpGet("null")]
     public UserDto? Null() => null;
+
+    [HttpGet("special")]
+    public IActionResult Special() => new SpecialObjectResult(new UserDto(1, "Ada"));
+
+    [HttpGet("special-error")]
+    public IActionResult SpecialError() => new SpecialObjectResult(new { reason = "locked" }) { StatusCode = 409 };
 }
 
 [ApiController]

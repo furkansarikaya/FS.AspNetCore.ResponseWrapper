@@ -199,7 +199,7 @@ public class ResponseWrapperOptions
     {
         // Domain exceptions: the configured message for the status, the exception message as the error detail.
         Detail<ValidationException>(400, "VALIDATION_ERROR",
-            (_, m) => m.GetValidationErrorMessage(),
+            (ex, m) => ex is ValidationException { HasSummaryMessage: true } ? ex.Message : m.GetValidationErrorMessage(),
             ex => ((ValidationException)ex).Errors);
         Detail<NotFoundException>(404, "NOT_FOUND");
         Detail<ConflictException>(409, "CONFLICT");

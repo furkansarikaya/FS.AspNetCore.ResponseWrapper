@@ -49,7 +49,7 @@ internal sealed class ResultResponseWriter(
 
         var value = result.HasValue ? result.Value : null;
         var status = overrides.HttpStatus ?? StatusCodes.Status200OK;
-        if (_options.WrapSuccessResponses && applies && (value is null || !composer.IsEnvelope(value)))
+        if (_options.WrapSuccessResponses && applies && !composer.IsWrittenAsIs(value, result.ValueType))
         {
             var envelope = await composer.ComposeSuccessAsync(value, httpContext, overrides, result.ValueType);
             await EnvelopeHttpResult.WriteAsync(httpContext, envelope, status);

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using FS.AspNetCore.ResponseWrapper.IntegrationTests.Infrastructure;
 using FS.AspNetCore.ResponseWrapper.Models;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace FS.AspNetCore.ResponseWrapper.IntegrationTests;
@@ -138,6 +139,31 @@ public sealed class ErrorPathTests
         json.GetProperty("validationErrors").GetProperty("email")[0].GetString().ShouldBe("required");
         json.GetProperty("validationErrors").GetProperty("age")[0].GetString().ShouldBe("too low");
         json.GetProperty("errors").EnumerateArray().Select(e => e.GetString()).ShouldBe(["required", "too low"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task ValidationExceptionWithFieldsAndMessage_UsesMessageAsEnvelopeMessage()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/validation-fields-message");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var json = response.Json;
+        json.GetProperty("message").GetString().ShouldBe("Registration failed");
+        json.GetProperty("errors")[0].GetString().ShouldBe("already taken");
+        json.GetProperty("validationErrors").GetProperty("email")[0].GetString().ShouldBe("already taken");
+        json.GetProperty("statusCode").GetString().ShouldBe("VALIDATION_ERROR");
+    }
+
+    [Fact]
+    public async Task ValidationExceptionWithFieldsWithoutMessage_UsesConfiguredValidationMessage()
+    {
+        await using var app = await TestApp.StartAsync(configureErrors: e => e.ValidationErrorMessage = "Geçersiz istek");
+
+        var response = await app.GetAsync($"{Base}/validation-fields");
+
+        response.Json.GetProperty("message").GetString().ShouldBe("Geçersiz istek");
     }
 
     [Fact]
@@ -353,6 +379,43 @@ public sealed class ErrorPathTests
     }
 
     [Fact]
+    public async Task ResultSuccess_ExcludedValueType_WritesPlainValue()
+    {
+        await using var app = await TestApp.StartAsync(o => o.ExcludedTypes = [typeof(UserDto)]);
+
+        var response = await app.GetAsync($"{Base}/result/ok");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Has("success").ShouldBeFalse();
+        response.Json.GetProperty("name").GetString().ShouldBe("Ada");
+    }
+
+    [Fact]
+    public async Task ResultWithHttpStatus201_ExcludedValueType_KeepsStatusWithoutEnvelope()
+    {
+        await using var app = await TestApp.StartAsync(o => o.ExcludedTypes = [typeof(UserDto)]);
+
+        var response = await app.GetAsync($"{Base}/result/created-excluded");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        response.Has("success").ShouldBeFalse();
+        response.Json.GetProperty("id").GetInt32().ShouldBe(9);
+    }
+
+    [Fact]
+    public async Task ResultBind_OuterWithMessageAndMetadata_ReachEnvelope()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/result/bind");
+
+        var json = response.Json;
+        json.GetProperty("data").GetProperty("id").GetInt32().ShouldBe(7);
+        json.GetProperty("message").GetString().ShouldBe("Customer found");
+        json.GetProperty("metadata").GetProperty("additional").GetProperty("step").GetString().ShouldBe("customer");
+    }
+
+    [Fact]
     public async Task ResultNotFound_ReturnsErrorEnvelopeWithErrorMessageAndCode()
     {
         await using var app = await TestApp.StartAsync();
@@ -463,6 +526,31 @@ public sealed class ErrorPathTests
     }
 
     [Fact]
+    public async Task ProblemDetailsFormat_ValidationExceptionWithMessage_UsesMessageAsTitle()
+    {
+        await using var app = await StartProblemDetailsAppAsync();
+
+        var response = await app.GetAsync($"{Base}/validation-fields-message");
+
+        response.MediaType.ShouldBe("application/problem+json");
+        response.Json.GetProperty("title").GetString().ShouldBe("Registration failed");
+        response.Json.GetProperty("errors").GetProperty("email")[0].GetString().ShouldBe("already taken");
+    }
+
+    [Fact]
+    public async Task ResultFailure_UnwrappedController_WritesProblemDetailsBody()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync("/plain-error-paths/result-not-found");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        response.MediaType.ShouldBe("application/problem+json");
+        response.Json.GetProperty("title").GetString().ShouldBe("User 7 was not found");
+        response.Json.GetProperty("type").GetString().ShouldNotBeNullOrEmpty();
+    }
+
+    [Fact]
     public async Task ProblemDetailsFormat_ResultFailure_WritesProblemDetails()
     {
         await using var app = await StartProblemDetailsAppAsync();
@@ -525,6 +613,34 @@ public sealed class ErrorPathTests
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         response.Json.GetProperty("success").GetBoolean().ShouldBeFalse();
         response.Json.GetProperty("validationErrors").GetProperty("email")[0].GetString().ShouldBe("required");
+    }
+
+    [Fact]
+    public async Task LegacyMiddleware_UnwrappedControllerException_WritesProblemDetailsWithRegistryStatus()
+    {
+        await using var app = await TestApp.StartAsync(errorPipeline: ErrorPipeline.LegacyMiddleware);
+
+        var response = await app.GetAsync("/plain-error-paths/not-found");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        response.MediaType.ShouldBe("application/problem+json");
+        response.Has("success").ShouldBeFalse();
+        response.Json.GetProperty("status").GetInt32().ShouldBe(404);
+        response.Json.GetProperty("code").GetString().ShouldBe("NOT_FOUND");
+    }
+
+    [Fact]
+    public async Task LegacyMiddleware_MinimalEndpointWithoutFilter_WritesProblemDetailsWithRegistryStatus()
+    {
+        await using var app = await TestApp.StartAsync(
+            errorPipeline: ErrorPipeline.LegacyMiddleware,
+            endpoints: e => e.MapGet("/legacy-unwrapped-throw", UserDto () => throw new Exceptions.NotFoundException("Order", 7)));
+
+        var response = await app.GetAsync("/legacy-unwrapped-throw");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        response.MediaType.ShouldBe("application/problem+json");
+        response.Json.GetProperty("code").GetString().ShouldBe("NOT_FOUND");
     }
 
     private static Task<TestApp> StartProblemDetailsAppAsync() =>

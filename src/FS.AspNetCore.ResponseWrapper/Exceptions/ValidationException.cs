@@ -23,15 +23,25 @@ public class ValidationException : ApplicationExceptionBase
     private const string DefaultMessage = "One or more validation errors occurred.";
 
     /// <summary>
+    /// Whether a summary message was passed with the field errors; it then replaces the configured validation
+    /// message in the response.
+    /// </summary>
+    internal bool HasSummaryMessage { get; }
+
+    /// <summary>
     /// Initializes a new instance with validation errors grouped by property name.
     /// </summary>
     /// <param name="errors">Error messages keyed by property name.</param>
-    /// <param name="message">Optional summary message; defaults to a generic validation message.</param>
+    /// <param name="message">
+    /// Optional summary message. When set, it is the response's <c>message</c> (ProblemDetails <c>title</c>);
+    /// otherwise the response uses the configured validation message (<c>ErrorMessageConfiguration.ValidationErrorMessage</c>).
+    /// </param>
     public ValidationException(IReadOnlyDictionary<string, string[]> errors, string? message = null)
         : base(message ?? DefaultMessage, "VALIDATION_ERROR")
     {
         ArgumentNullException.ThrowIfNull(errors);
         Errors = errors;
+        HasSummaryMessage = !string.IsNullOrWhiteSpace(message);
     }
 
     /// <summary>

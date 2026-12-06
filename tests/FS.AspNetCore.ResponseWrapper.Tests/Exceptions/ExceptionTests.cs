@@ -97,6 +97,27 @@ public sealed class ExceptionTests
         exception.Code.ShouldBe("RESOURCE_GONE");
     }
 
+    [Theory]
+    [InlineData(200)]
+    [InlineData(399)]
+    [InlineData(600)]
+    public void CustomHttpStatusException_StatusOutsideErrorRange_Throws(int status)
+    {
+        Should.Throw<ArgumentOutOfRangeException>(() => new CustomHttpStatusException("x", status));
+        Should.Throw<ArgumentOutOfRangeException>(() => new CustomHttpStatusException("x", status, "CODE"));
+        Should.Throw<ArgumentOutOfRangeException>(() => new CustomHttpStatusException("x", status, "CODE", new InvalidOperationException()));
+    }
+
+    [Theory]
+    [InlineData(400)]
+    [InlineData(599)]
+    public void CustomHttpStatusException_StatusAtErrorRangeBounds_IsAccepted(int status)
+    {
+        var exception = new CustomHttpStatusException("x", status);
+
+        exception.HttpStatusCode.ShouldBe(status);
+    }
+
     [Fact]
     public void BusinessException_WithCode_KeepsCode()
     {

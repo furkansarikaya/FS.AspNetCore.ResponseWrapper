@@ -9,7 +9,9 @@ namespace FS.AspNetCore.ResponseWrapper.Middlewares;
 /// <summary>
 /// Catches unhandled exceptions and writes error responses. Superseded by the ASP.NET Core exception handler:
 /// <c>AddResponseWrapper</c> registers an <c>IExceptionHandler</c>, so call <c>app.UseExceptionHandler()</c> instead.
-/// Both produce the same responses from the same exception→status registry.
+/// Both produce the same responses from the same exception→status registry: endpoints that are not wrapped (a
+/// minimal endpoint without <c>WithResponseWrapper()</c>, a non-API controller) get RFC 9457 ProblemDetails with the
+/// registry's status and code.
 /// </summary>
 [Obsolete("Call app.UseExceptionHandler() instead; AddResponseWrapper registers the ResponseWrapper IExceptionHandler. "
     + "This middleware will be removed in a future major version.")]
@@ -58,7 +60,7 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
                 throw;
             }
 
-            await _writer.WriteExceptionAsync(context, exception);
+            await _writer.WriteExceptionAsync(context, exception, context.GetEndpoint());
         }
     }
 }

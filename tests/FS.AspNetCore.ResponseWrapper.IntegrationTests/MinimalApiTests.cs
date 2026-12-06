@@ -345,6 +345,32 @@ public sealed class MinimalApiTests
     }
 
     [Fact]
+    public async Task WithResponseWrapper_ResultExcludedValueType_WritesPlainValueWithStatus()
+    {
+        await using var app = await StartAsync(
+            api => api.MapGet("/result", () => Result<UserDto>.Success(new UserDto(9, "Grace")).WithHttpStatus(201)),
+            o => o.ExcludedTypes = [typeof(UserDto)]);
+
+        var response = await app.GetAsync($"{Api}/result");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        response.Has("success").ShouldBeFalse();
+        response.Json.GetProperty("name").GetString().ShouldBe("Grace");
+    }
+
+    [Fact]
+    public async Task WithResponseWrapper_SpecialResult_PassesThrough()
+    {
+        await using var app = await StartAsync(api => api.MapGet("/special", () => new SpecialJsonResult(new UserDto(1, "Ada"))));
+
+        var response = await app.GetAsync($"{Api}/special");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Has("success").ShouldBeFalse();
+        response.Json.GetProperty("name").GetString().ShouldBe("Ada");
+    }
+
+    [Fact]
     public async Task WithResponseWrapper_CorrelationIdHeader_IsEchoedInMetadataAndResponse()
     {
         await using var app = await StartAsync(api => api.MapGet("/user", () => new UserDto(1, "Ada")));
@@ -743,6 +769,21 @@ public sealed class MinimalApiTests
     }
 
     [Fact]
+    public async Task ResultWithoutFilter_ExcludedValueType_WritesPlainValue()
+    {
+        await using var app = await StartPlainAsync(
+            e => e.MapGet("/result", Result<UserDto> () => new UserDto(1, "Ada")),
+            o => o.ExcludedTypes = [typeof(UserDto)]);
+
+        var response = await app.GetAsync("/result");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.MediaType.ShouldBe("application/json");
+        response.Has("success").ShouldBeFalse();
+        response.Json.GetProperty("name").GetString().ShouldBe("Ada");
+    }
+
+    [Fact]
     public async Task ResultWithoutFilter_EnvelopeFields_SetsMessageStatusCodeAndMetadata()
     {
         await using var app = await StartPlainAsync(e => e.MapGet("/result", () =>
@@ -1030,6 +1071,16 @@ public sealed class MinimalApiTests
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         response.MediaType.ShouldBe("application/problem+json");
         response.Json.GetProperty("code").GetString().ShouldBe("NOT_FOUND");
+    }
+
+    /// <summary>A typed-looking result that opts out of wrapping through <see cref="ISpecialResult"/>.</summary>
+    private sealed class SpecialJsonResult(UserDto value) : IResult, IValueHttpResult, IStatusCodeHttpResult, ISpecialResult
+    {
+        public object Value => value;
+
+        public int? StatusCode => StatusCodes.Status200OK;
+
+        public Task ExecuteAsync(HttpContext httpContext) => httpContext.Response.WriteAsJsonAsync(value);
     }
 
     /// <summary>An endpoint filter outside ResponseWrapper's, reporting the status and value type it receives.</summary>
