@@ -32,10 +32,8 @@ internal sealed class EnvelopeSchemas(OpenApiDocument document, JsonSchemaResolv
             Description = EnvelopeTexts.Success,
         };
 
-        // "enum": [null] with nullable: the OpenAPI 3.0 spelling of the 3.1 "type": "null".
-        var data = new JsonSchemaProperty { IsNullableRaw = true, Description = EnvelopeTexts.ErrorData };
-        data.Enumeration.Add(null);
-        schema.Properties[Name("Data")] = data;
+        // Any value: null, or the body of an error result such as Conflict(body), which the runtime keeps as data.
+        schema.Properties[Name("Data")] = new JsonSchemaProperty { Description = EnvelopeTexts.ErrorData };
         schema.Properties[Name("Message")] = Nullable(JsonObjectType.String, EnvelopeTexts.Message);
         schema.Properties[Name("Errors")] = StringArray(EnvelopeTexts.Errors);
         schema.Properties[Name("ValidationErrors")] = new JsonSchemaProperty

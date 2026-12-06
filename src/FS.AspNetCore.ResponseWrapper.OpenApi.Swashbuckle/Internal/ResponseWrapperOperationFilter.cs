@@ -79,6 +79,7 @@ internal sealed class ResponseWrapperOperationFilter(
             var type = responseType.Type;
             if (responseType.StatusCode is < 200 or > 299
                 || type is null || type == typeof(void)
+                || ResponseBodies.IsWrittenRaw(type)
                 || IsExcludedType(type)
                 || operation.Responses?.TryGetValue(responseType.StatusCode.ToString(CultureInfo.InvariantCulture), out var response) is not true
                 || response is not OpenApiResponse { Content: { Count: > 0 } content })
@@ -112,7 +113,19 @@ internal sealed class ResponseWrapperOperationFilter(
             foreach (var mediaType in content.Keys.ToArray())
             {
                 EnvelopeSchemas.Replaced(context.SchemaRepository, content[mediaType].Schema);
-                content[mediaType] = new OpenApiMediaType { Schema = envelope };
+                if (ResponseBodies.IsPlainText(mediaType))
+                {
+                    content.Remove(mediaType); // The envelope is an object: never written as text/plain.
+                }
+                else
+                {
+                    content[mediaType] = new OpenApiMediaType { Schema = envelope };
+                }
+            }
+
+            if (content.Count == 0)
+            {
+                content[JsonContentType] = new OpenApiMediaType { Schema = envelope };
             }
         }
     }
@@ -124,6 +137,11 @@ internal sealed class ResponseWrapperOperationFilter(
         {
             if (value is OpenApiResponse response && int.TryParse(key, CultureInfo.InvariantCulture, out var status) && status >= 400)
             {
+                if (problemFormat && ResponseBodies.IsErrorData(DeclaredType(context.ApiDescription, status)))
+                {
+                    continue; // ProblemDetails has no place for an error result's own body: the runtime writes it unchanged.
+                }
+
                 foreach (var media in response.Content?.Values ?? [])
                 {
                     EnvelopeSchemas.Replaced(context.SchemaRepository, media.Schema);
@@ -151,12 +169,27 @@ internal sealed class ResponseWrapperOperationFilter(
             return new() { [JsonContentType] = new OpenApiMediaType { Schema = schemas.ErrorResponse() } };
         }
 
-        var problem = context.SchemaGenerator.GenerateSchema(
-            status is 400 or 422 ? typeof(HttpValidationProblemDetails) : typeof(ProblemDetails),
-            context.SchemaRepository);
-        schemas.AddProblemExtensions(problem);
+        var problem = Problem(typeof(ProblemDetails));
+
+        // A validation failure (reported as 400, or 422 when remapped) writes errors as field -> messages; any other
+        // error at those statuses (BadRequestException, BadRequest("message")) writes the messages as an array.
+        if (status is 400 or 422)
+        {
+            problem = new OpenApiSchema { OneOf = [Problem(typeof(HttpValidationProblemDetails)), problem] };
+        }
+
         return new() { [ProblemContentType] = new OpenApiMediaType { Schema = problem } };
+
+        IOpenApiSchema Problem(Type type)
+        {
+            var schema = context.SchemaGenerator.GenerateSchema(type, context.SchemaRepository);
+            schemas.AddProblemExtensions(schema);
+            return schema;
+        }
     }
+
+    private static Type? DeclaredType(Microsoft.AspNetCore.Mvc.ApiExplorer.ApiDescription api, int status) =>
+        api.SupportedResponseTypes.FirstOrDefault(r => r.StatusCode == status && r.Type is not null && r.Type != typeof(void))?.Type;
 
     // ExcludedPaths entries are request paths ("/health"): the runtime rule, ResponseWrapperEndpoints.IsExcludedPath.
     private bool IsExcludedPath(Microsoft.AspNetCore.Mvc.ApiExplorer.ApiDescription api)

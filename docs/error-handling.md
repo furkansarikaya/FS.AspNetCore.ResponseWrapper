@@ -84,7 +84,8 @@ throw new ValidationException(new Dictionary<string, string[]>
 throw new CustomHttpStatusException("Payment required", 402, "PAYMENT_REQUIRED");
 ```
 
-Every exception has constructors with an optional `code` (it replaces the default code) and an inner exception.
+Every exception has constructors with an optional `code` (it replaces the default code); all except `ValidationException`
+also take an inner exception.
 `NotFoundException(name, key)` builds the text `"{name} ({key}) was not found."`. `CustomHttpStatusException` takes an
 error status, 400–599 (the same range as `MapException` and `Error.Custom`); any other value throws
 `ArgumentOutOfRangeException` when the exception is constructed.

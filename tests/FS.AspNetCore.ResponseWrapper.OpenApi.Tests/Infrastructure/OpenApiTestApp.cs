@@ -89,6 +89,7 @@ public sealed class OpenApiTestApp : IAsyncDisposable
 
     private static void MapMinimalEndpoints(IEndpointRouteBuilder endpoints)
     {
+        FS.AspNetCore.ResponseWrapper.OpenApi.Testing.AgreementEndpoints.Map(endpoints);
         endpoints.MapGet("/minimal/plain", () => Users.Ada);
 
         var wrapped = endpoints.MapGroup("/minimal/wrapped").WithResponseWrapper();

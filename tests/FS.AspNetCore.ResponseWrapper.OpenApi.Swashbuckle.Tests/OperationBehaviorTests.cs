@@ -296,7 +296,8 @@ public sealed class OperationBehaviorTests
         const string problem = "application/problem+json";
         doc.Schema(User, "get", "404", problem).RefId().ShouldBe("ProblemDetails");
         doc.Schema(User, "get", "500", problem).RefId().ShouldBe("ProblemDetails");
-        doc.Schema("/api/users", "post", "400", problem).RefId().ShouldBe("HttpValidationProblemDetails");
+        doc.Schema("/api/users", "post", "400", problem)!["oneOf"]!.AsArray().Select(s => s.RefId())
+            .ShouldBe(["HttpValidationProblemDetails", "ProblemDetails"]);
         doc.Schema(User, "get", "404").ShouldBeNull();
         foreach (var id in new[] { "ProblemDetails", "HttpValidationProblemDetails" })
         {

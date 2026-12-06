@@ -4,7 +4,7 @@
 
 | Check | Fix |
 |---|---|
-| `AddResponseWrapper()` is called | Register it in `Program.cs`. `.WithResponseWrapper()` throws at startup without it. |
+| `AddResponseWrapper()` is called | Register it in `Program.cs`. Without it, a `.WithResponseWrapper()` endpoint throws `InvalidOperationException` on its first request. |
 | MVC controller has `[ApiController]` | Add it (class or assembly level), or set `WrapOnlyApiControllers = false`. |
 | Minimal API endpoint or group has `.WithResponseWrapper()` | Minimal APIs are opt-in. |
 | The path is not under an `ExcludedPaths` entry | Entries match whole segments: `/api` excludes everything below `/api`. A trailing `/` is ignored (`/api/` is `/api`). |

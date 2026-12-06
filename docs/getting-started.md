@@ -11,7 +11,7 @@
 dotnet add package FS.AspNetCore.ResponseWrapper
 ```
 
-Optional add-ons are separate packages; see the [package table](../README.md#packages).
+Optional add-ons are separate packages; see the [package table](../README.md#add-on-packages).
 
 ## Register the services
 

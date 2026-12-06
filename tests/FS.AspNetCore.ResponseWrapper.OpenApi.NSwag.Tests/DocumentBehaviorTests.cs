@@ -206,8 +206,8 @@ public sealed class DocumentBehaviorTests
     [Theory]
     [InlineData("/api/users/{id}", "get", "404", "ProblemDetails")]
     [InlineData("/api/users/boom", "get", "500", "ProblemDetails")]
-    [InlineData("/api/users", "post", "400", "HttpValidationProblemDetails")]
-    public async Task Document_ProblemDetailsMode_DocumentsFrameworkProblemJsonForEveryError(string path, string method, string status, string component)
+    [InlineData("/api/users", "post", "400", "HttpValidationProblemDetails|ProblemDetails")]
+    public async Task Document_ProblemDetailsMode_DocumentsFrameworkProblemJsonForEveryError(string path, string method, string status, string components)
     {
         await using var app = await NSwagTestApp.StartAsync(o => o.ErrorFormat = ErrorResponseFormat.ProblemDetails);
 
@@ -215,7 +215,9 @@ public sealed class DocumentBehaviorTests
 
         var content = document["paths"]![path]![method]!["responses"]![status]!["content"]!.AsObject();
         content.Select(c => c.Key).ShouldBe(["application/problem+json"]);
-        content["application/problem+json"]!["schema"]!["$ref"]!.GetValue<string>().ShouldBe($"#/components/schemas/{component}");
+        var schema = content["application/problem+json"]!["schema"]!;
+        var references = schema["oneOf"] is JsonArray alternatives ? alternatives.Select(a => a!["$ref"]!.GetValue<string>()) : [schema["$ref"]!.GetValue<string>()];
+        references.ShouldBe(components.Split('|').Select(c => $"#/components/schemas/{c}"));
         document["components"]!["schemas"]!.AsObject().ContainsKey("ApiProblemDetails").ShouldBeFalse();
     }
 

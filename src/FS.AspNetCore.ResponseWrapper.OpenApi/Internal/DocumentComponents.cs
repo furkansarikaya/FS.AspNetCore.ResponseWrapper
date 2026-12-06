@@ -149,7 +149,7 @@ internal sealed class DocumentComponents
                 EnvelopeTexts.ErrorEnvelope,
                 [nameof(ApiResponse<object>.Success)],
                 (nameof(ApiResponse<object>.Success), Boolean(EnvelopeTexts.Success)),
-                (nameof(ApiResponse<object>.Data), new OpenApiSchema { Type = JsonSchemaType.Null, Description = EnvelopeTexts.ErrorData }),
+                (nameof(ApiResponse<object>.Data), new OpenApiSchema { Description = EnvelopeTexts.ErrorData }),
                 (nameof(ApiResponse<object>.Message), String(EnvelopeTexts.Message, nullable: true)),
                 (nameof(ApiResponse<object>.Errors), StringArray(EnvelopeTexts.Errors, nullable: true)),
                 (nameof(ApiResponse<object>.ValidationErrors), new OpenApiSchema

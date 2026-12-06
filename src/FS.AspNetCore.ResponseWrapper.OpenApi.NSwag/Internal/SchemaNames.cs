@@ -38,6 +38,11 @@ internal static class SchemaNames
             return "DictionaryOf" + Of(values, document, ValueType(clrType));
         }
 
+        if (clrType is { IsArray: true } && clrType.GetElementType() is { } element)
+        {
+            return "ListOf" + element.Name; // byte[] is a base64 string, named like the other add-ons name arrays.
+        }
+
         if (clrType is not null && type is JsonObjectType.String or JsonObjectType.Integer or JsonObjectType.Number or JsonObjectType.Boolean)
         {
             return clrType.Name;

@@ -148,6 +148,7 @@ public static class MinimalEndpoints
 {
     public static void Map(IEndpointRouteBuilder app)
     {
+        FS.AspNetCore.ResponseWrapper.OpenApi.Testing.AgreementEndpoints.Map(app);
         app.MapGet("/min/wrapped", () => new UserDto(1, "Ada")).WithResponseWrapper();
         app.MapGet("/min/plain", () => new UserDto(1, "Ada"));
         app.MapGet("/min/skipped", () => new UserDto(1, "Ada")).WithResponseWrapper().SkipResponseWrapper();

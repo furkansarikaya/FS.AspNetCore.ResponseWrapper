@@ -78,12 +78,12 @@ The suite has to stay fast and stable, so the rules are strict:
 - `dotnet test` must pass with zero failing and zero skipped tests.
 
 CI fails a pull request when line or branch coverage drops below the gates in `.github/workflows/build.yml`, or when
-less than 90% of the changed lines are covered. Only packages that have a test project are measured; each other package
-joins the gate when its test project lands (see `tests/coverage.runsettings`).
+less than 90% of the changed lines are covered. Every shipped package is measured; a new package adds itself to
+`tests/coverage.runsettings` and to `SOURCE_ROOTS` in `tests/coverage_report.py`.
 
 ## Commits and pull requests
 
-- Commit messages use a conventional prefix: `feat:`, `fix:`, `chore:`, `test:`, `docs:`, `perf:`, `refactor:`.
+- Commit messages use a conventional prefix: `feat:`, `fix:`, `chore:`, `test:`, `docs:`, `perf:`, `refactor:`, `ci:`, `build:`.
   Explain the *why* in the body.
 - Add decision trailers when they carry information a future maintainer needs: `Constraint:`, `Rejected:`,
   `Confidence:`, `Scope-risk:`, `Not-tested:`.

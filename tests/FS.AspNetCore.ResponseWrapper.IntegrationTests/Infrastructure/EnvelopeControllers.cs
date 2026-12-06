@@ -140,6 +140,12 @@ public sealed class EnvelopeController(IResponseContext responseContext) : Contr
     [HttpGet("null")]
     public UserDto? Null() => null;
 
+    [HttpGet("stream")]
+    public Stream Stream() => new MemoryStream("raw bytes"u8.ToArray());
+
+    [HttpGet("ok-stream")]
+    public IActionResult OkStream() => Ok(new MemoryStream("raw bytes"u8.ToArray()));
+
     [HttpGet("special")]
     public IActionResult Special() => new SpecialObjectResult(new UserDto(1, "Ada"));
 

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle.Tests.Infrastructure;
+using FS.AspNetCore.ResponseWrapper.OpenApi.Testing;
 
 namespace FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle.Tests;
 
@@ -79,8 +80,8 @@ public sealed class RuntimeAgreementTests
         var (actualStatus, response) = await app.SendAsync(new HttpMethod(method), url, body);
 
         ((int)actualStatus).ToString(System.Globalization.CultureInfo.InvariantCulture).ShouldBe(status);
-        var problem = Resolve(doc, doc.Schema(path, method.ToLowerInvariant(), status, "application/problem+json")!);
-        AssertDescribes(problem, response.AsObject(), "problem details");
+        var schema = doc.Schema(path, method.ToLowerInvariant(), status, "application/problem+json")!;
+        new DocumentedSchema(doc).Validate(schema, response).ShouldBeEmpty();
         response["traceId"].ShouldNotBeNull();
     }
 

@@ -34,6 +34,8 @@ app.Run();
 
 ```csharp
 // Models
+using FS.AspNetCore.ResponseWrapper.Transformation;
+
 public sealed record ProductDto(int Id, string Sku, string Name, decimal Price);
 
 public sealed class CustomerDto

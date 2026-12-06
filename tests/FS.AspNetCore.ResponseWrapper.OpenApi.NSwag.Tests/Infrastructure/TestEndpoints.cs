@@ -167,6 +167,7 @@ public static class TestMinimalEndpoints
 {
     public static void Map(WebApplication app)
     {
+        FS.AspNetCore.ResponseWrapper.OpenApi.Testing.AgreementEndpoints.Map(app);
         app.MapGet("/min/wrapped", () => TypedResults.Ok(new UserDto(1, "Ada")))
             .WithResponseWrapper();
         app.MapGet("/min/plain", () => TypedResults.Ok(new UserDto(1, "Ada")));

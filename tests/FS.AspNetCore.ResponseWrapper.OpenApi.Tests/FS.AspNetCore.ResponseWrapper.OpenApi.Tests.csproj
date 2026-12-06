@@ -8,4 +8,8 @@
     <ProjectReference Include="../../src/FS.AspNetCore.ResponseWrapper.OpenApi.Scalar/FS.AspNetCore.ResponseWrapper.OpenApi.Scalar.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/*.cs" LinkBase="Shared" />
+  </ItemGroup>
+
 </Project>

@@ -11,7 +11,7 @@ internal static class EnvelopeTexts
     public const string SuccessEnvelope = "Envelope of a successful response: success is true and data holds the payload.";
     public const string ErrorEnvelope = "Envelope of a failed response: success is false and errors describe what went wrong.";
     public const string Success = "Whether the operation succeeded.";
-    public const string ErrorData = "Null for a failed response.";
+    public const string ErrorData = "Null, or the body of an error result that is neither a message nor problem details, for example Conflict(body).";
     public const string NoData = "Always null: the operation returns no value.";
     public const string Message = "Human-readable summary of the outcome. Omitted when there is none.";
     public const string StatusCode = "Application-specific status code, for example an error code or a workflow state. Not the HTTP status. Omitted when none applies.";
@@ -48,7 +48,7 @@ internal static class EnvelopeTexts
 
     public const string ProblemCode = "Application error code, not the HTTP status.";
     public const string ProblemTraceId = "Trace identifier written by the framework's problem details writer.";
-    public const string ProblemErrors = "Error messages of the failed request.";
+    public const string ProblemErrors = "Error messages of the failed request. A validation failure writes field name to the messages that failed instead (see HttpValidationProblemDetails).";
 
     public const string InternalServerError = "Internal Server Error";
 }

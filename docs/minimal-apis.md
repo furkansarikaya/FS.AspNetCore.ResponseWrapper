@@ -28,7 +28,8 @@ app.MapGet("/ping", () => "pong").WithResponseWrapper();                 // a si
 | `.WithResponseWrapper()` | endpoint, group | adds the wrapper endpoint filter and the `ResponseWrapperEndpointMetadata` marker |
 | `.SkipResponseWrapper()` | endpoint, group | adds `[SkipApiResponseWrapper]` metadata; wins over `.WithResponseWrapper()` |
 
-`.WithResponseWrapper()` throws at startup if `AddResponseWrapper()` was not called.
+Without `AddResponseWrapper()`, an endpoint with `.WithResponseWrapper()` throws `InvalidOperationException` when its
+request pipeline is built, which happens on its first request, not at startup.
 
 ## What the filter does with each return value
 
@@ -64,7 +65,7 @@ Location: /orders/5
     "executionTimeMs": 0,
     "version": "1.0",
     "correlationId": "2f5761ae2a14fa28005128b051f66094",
-    "path": "/minimal/orders",
+    "path": "/orders",
     "method": "POST"
   }
 }

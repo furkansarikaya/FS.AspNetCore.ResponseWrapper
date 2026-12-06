@@ -49,7 +49,7 @@ internal sealed class EnvelopeSchemas(ISchemaGenerator generator, SchemaReposito
                 Properties = new Dictionary<string, IOpenApiSchema>
                 {
                     [Name("Success")] = new OpenApiSchema { Type = JsonSchemaType.Boolean, Description = EnvelopeTexts.Success },
-                    [Name("Data")] = new OpenApiSchema { Type = JsonSchemaType.Null, Description = EnvelopeTexts.ErrorData },
+                    [Name("Data")] = new OpenApiSchema { Description = EnvelopeTexts.ErrorData },
                     [Name("Message")] = Str(EnvelopeTexts.Message, nullable: true),
                     [Name("Errors")] = StrArray(EnvelopeTexts.Errors, nullable: true),
                     [Name("ValidationErrors")] = new OpenApiSchema

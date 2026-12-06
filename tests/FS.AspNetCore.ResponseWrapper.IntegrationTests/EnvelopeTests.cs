@@ -34,6 +34,19 @@ public sealed class EnvelopeTests
         response.Json.GetProperty("data").GetProperty("topComment").GetProperty("message").GetString().ShouldBe("inner");
     }
 
+    [Theory]
+    [InlineData("/api/envelope/stream")]
+    [InlineData("/api/envelope/ok-stream")]
+    public async Task ReturnedStream_WasWrappedAndFailedWith500_IsWrittenAsIs(string url)
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync(url);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Body.ShouldBe("raw bytes");
+    }
+
     [Fact]
     public async Task IntStatusCodeProperty_IsKeptInData()
     {

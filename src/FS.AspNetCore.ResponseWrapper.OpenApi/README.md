@@ -48,12 +48,13 @@ For one document only: `builder.Services.AddOpenApi("internal", o => o.AddRespon
   "required": ["success"],
   "type": "object",
   "properties": {
-    "success": { "type": "boolean" },
+    "success": { "type": "boolean", "description": "Whether the operation succeeded." },
     "data": { "$ref": "#/components/schemas/UserDto" },
-    "message": { "type": ["null", "string"] },
-    "statusCode": { "type": ["null", "string"] },
-    "metadata": { "$ref": "#/components/schemas/ResponseMetadata" }
-  }
+    "message": { "type": ["null", "string"], "description": "Human-readable summary of the outcome. Omitted when there is none." },
+    "metadata": { "$ref": "#/components/schemas/ResponseMetadata" },
+    "statusCode": { "type": ["null", "string"], "description": "Application-specific status code, for example an error code or a workflow state. Not the HTTP status. Omitted when none applies." }
+  },
+  "description": "Envelope of a successful response: success is true and data holds the payload."
 }
 ```
 

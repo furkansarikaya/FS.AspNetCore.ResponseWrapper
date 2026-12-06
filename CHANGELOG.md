@@ -210,6 +210,22 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
 - OpenAPI: the Swashbuckle schema filter crashed because its options were not registered; registration overloads were
   ambiguous (CS0121) in Swashbuckle, NSwag and Scalar; NSwag wrapped non-API endpoints and added fake 400/401 responses;
   Scalar ignored the route pattern and overwrote the document title.
+- An MVC action returning a `Stream` (directly or through `Ok(stream)`) failed with a 500: the stream was put in an
+  envelope and could not be serialized. It is written as the raw body again, as MVC writes it without ResponseWrapper.
+- OpenAPI (all three packages): documents now agree with the runtime in these cases:
+  - a declared file or other action result type (`[ProducesResponseType(typeof(FileContentResult), 200)]`) or a `Stream`
+    was documented as `ApiResponseOf{T}`; the runtime writes it unchanged, so the generator's schema is kept;
+  - envelope responses listed `text/plain` (a `string` result, MVC's string formatter); an envelope is always JSON;
+  - `ApiErrorResponse.data` was documented as always null; the runtime keeps the body of an error result such as
+    `Conflict(order)` there, so `data` is now any value;
+  - ProblemDetails mode: a 400/422 was documented as `HttpValidationProblemDetails` only, but errors other than
+    validation failures write `errors` as an array; it is now `oneOf` `HttpValidationProblemDetails` / `ProblemDetails`.
+    An error response declared with its own body type keeps the generator's schema, because the runtime writes that
+    body unchanged in this format.
+- OpenAPI: NSwag named the envelope of a `byte[]` `ApiResponseOfByteOf`; it is `ApiResponseOfListOfByte`, as in the other
+  two packages.
+- OpenAPI, Scalar: the Microsoft.AspNetCore.OpenApi XML-comment source generator compiled unused types into both
+  assemblies (about 300 KB each); it no longer runs for the library projects. Applications still get it.
 
 ### Security
 

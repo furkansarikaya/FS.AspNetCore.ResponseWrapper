@@ -48,13 +48,13 @@ public record UserDto(int Id, string Name);
   "required": ["success"],
   "type": "object",
   "properties": {
-    "success": { "type": "boolean" },
+    "success": { "type": "boolean", "description": "Whether the operation succeeded." },
     "data": { "$ref": "#/components/schemas/UserDto" },
-    "message": { "type": "string", "nullable": true },
-    "statusCode": { "type": "string", "description": "Application status code, not the HTTP status.", "nullable": true },
-    "metadata": { "$ref": "#/components/schemas/ResponseMetadata" }
+    "message": { "type": "string", "description": "Human-readable summary of the outcome. Omitted when there is none.", "nullable": true },
+    "metadata": { "$ref": "#/components/schemas/ResponseMetadata" },
+    "statusCode": { "type": "string", "description": "Application-specific status code, for example an error code or a workflow state. Not the HTTP status. Omitted when none applies.", "nullable": true }
   },
-  "description": "Envelope of a successful response."
+  "description": "Envelope of a successful response: success is true and data holds the payload."
 }
 ```
 

@@ -77,6 +77,13 @@ internal sealed class EnvelopeOperationTransformer : IOpenApiOperationTransforme
             }
             else if (status >= 400 && wrapper.WrapErrorResponses)
             {
+                if (wrapper.ErrorFormat == ErrorResponseFormat.ProblemDetails
+                    && ResponseBodies.IsErrorData(ResponseType(context.Description, status)))
+                {
+                    // ProblemDetails has no place for an error result's own body: the runtime writes it unchanged.
+                    continue;
+                }
+
                 foreach (var media in response.Content?.Values ?? [])
                 {
                     scope.Components.Replaced(media.Schema);
@@ -144,7 +151,8 @@ internal sealed class EnvelopeOperationTransformer : IOpenApiOperationTransforme
     private static async Task WrapSuccessAsync(OpenApiResponse response, int status, Scope scope)
     {
         var type = ResponseType(scope.Context.Description, status);
-        if (type is null || response.Content is not { Count: > 0 } content || scope.Wrapper.ExcludedTypes.Any(t => t.IsAssignableFrom(type)))
+        if (type is null || response.Content is not { Count: > 0 } content || ResponseBodies.IsWrittenRaw(type)
+            || scope.Wrapper.ExcludedTypes.Any(t => t.IsAssignableFrom(type)))
         {
             return;
         }
@@ -178,7 +186,19 @@ internal sealed class EnvelopeOperationTransformer : IOpenApiOperationTransforme
         foreach (var mediaType in content.Keys.ToArray())
         {
             scope.Components.Replaced(content[mediaType].Schema);
-            content[mediaType] = new OpenApiMediaType { Schema = envelope };
+            if (ResponseBodies.IsPlainText(mediaType))
+            {
+                content.Remove(mediaType); // The envelope is an object: never written as text/plain.
+            }
+            else
+            {
+                content[mediaType] = new OpenApiMediaType { Schema = envelope };
+            }
+        }
+
+        if (content.Count == 0)
+        {
+            content[Json] = new OpenApiMediaType { Schema = envelope };
         }
     }
 
@@ -192,18 +212,30 @@ internal sealed class EnvelopeOperationTransformer : IOpenApiOperationTransforme
             };
         }
 
-        // Field errors are written for validation failures, which the runtime reports as 400 (422 when remapped).
-        var problemType = status is 400 or 422 ? typeof(HttpValidationProblemDetails) : typeof(ProblemDetails);
-        var problem = await scope.SchemaForAsync(problemType);
-        if (problem is OpenApiSchemaReference reference)
+        var problem = await ProblemAsync(typeof(ProblemDetails), scope);
+
+        // A validation failure (reported as 400, or 422 when remapped) writes errors as field -> messages; any other
+        // error at those statuses (BadRequestException, BadRequest("message")) writes the messages as an array.
+        if (status is 400 or 422)
         {
-            scope.Components.ExtendProblem(reference);
+            problem = new OpenApiSchema { OneOf = [await ProblemAsync(typeof(HttpValidationProblemDetails), scope), problem] };
         }
 
         return new Dictionary<string, IOpenApiMediaType>(StringComparer.Ordinal)
         {
             [ProblemJson] = new OpenApiMediaType { Schema = problem },
         };
+    }
+
+    private static async Task<IOpenApiSchema> ProblemAsync(Type problemType, Scope scope)
+    {
+        var problem = await scope.SchemaForAsync(problemType);
+        if (problem is OpenApiSchemaReference reference)
+        {
+            scope.Components.ExtendProblem(reference);
+        }
+
+        return problem;
     }
 
     private static Type? ResponseType(ApiDescription description, int status) =>

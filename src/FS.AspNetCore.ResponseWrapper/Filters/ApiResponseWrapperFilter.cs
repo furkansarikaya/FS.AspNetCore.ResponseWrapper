@@ -239,7 +239,8 @@ internal sealed class ApiResponseWrapperFilter(
             return false;
         }
 
-        if (resultValue is ProblemDetails || !AppliesTo(context))
+        // A returned Stream is written by MVC's stream formatter as the raw body; it has no JSON form to wrap.
+        if (resultValue is ProblemDetails or Stream || !AppliesTo(context))
         {
             return false;
         }

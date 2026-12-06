@@ -118,6 +118,10 @@ descriptions; what differs is forced by the generator: OpenAPI 3.0 (Swashbuckle,
 `oneOf`; a `$ref` cannot carry a description in 3.0, so `data` and `metadata` are described by the component they point
 to; names of user types (and of the generic types built from them) and the schemas of user types follow each generator.
 An operation that returns the non-generic `Result` is documented as `ApiResponseOfVoid` (`data` is always null).
+The envelope is always JSON: a `text/plain` media type the generator listed for the response (a `string` result, MVC's
+string formatter) is dropped, and `application/json` is used when nothing else is left. Responses the framework writes
+as they are stay as the generator documented them: declared action or HTTP result types (`FileContentResult`,
+`FileStreamResult`, ...) and `Stream`.
 
 Page types (`IPagedResult<T>`, strict duck-typed pages, `MapPagination` sources — decided by
 `ResponseWrapperEndpoints.GetPageItemType`) become `ApiResponseOfPageOf{Item}` with `data: { items: Item[] }` and the
@@ -125,10 +129,15 @@ paging values under `metadata.pagination`. `ResponseMetadata`, `PaginationMetada
 components. Property names follow the application's JSON naming policy.
 
 **Error responses.** Every declared response with status ≥ 400 (`[ProducesResponseType(404)]`, `.ProducesProblem(404)`,
-`.ProducesValidationProblem()`) uses the shared `ApiErrorResponse` component: `success`, `data` (null), `message`,
-`errors`, `validationErrors`, `metadata`, `statusCode`. With `ErrorFormat = ErrorResponseFormat.ProblemDetails`, errors are
-documented as `application/problem+json` with the framework's `ProblemDetails` (`HttpValidationProblemDetails` for
-validation) schema plus the extensions the runtime writes: `code`, `requestId`, `correlationId`, `errors`, `traceId`.
+`.ProducesValidationProblem()`) uses the shared `ApiErrorResponse` component: `success`, `data`, `message`, `errors`, `validationErrors`, `metadata`,
+`statusCode`. `data` is null, or the body of an error result that is neither a message nor problem details
+(`Conflict(order)`), so it is documented without a type. With `ErrorFormat = ErrorResponseFormat.ProblemDetails`, errors
+are documented as `application/problem+json` with the framework's `ProblemDetails` schema plus the extensions the runtime
+writes: `code`, `requestId`, `correlationId`, `errors`, `traceId`. A 400 or 422 is
+`oneOf: [HttpValidationProblemDetails, ProblemDetails]`: a validation failure writes `errors` as field → messages, any
+other error (`BadRequestException`, `BadRequest("message")`) as an array of messages. An error response declared with a
+body type of its own (`[ProducesResponseType<Order>(409)]`) keeps the generator's schema in this format, because the
+runtime writes that body unchanged.
 
 **Server errors.** Wrapped operations that declare no 500 get one with the error schema. Turn it off per package:
 

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using FS.AspNetCore.ResponseWrapper.Models;
+using FS.AspNetCore.ResponseWrapper.OpenApi.Testing;
 using FS.AspNetCore.ResponseWrapper.OpenApi.Tests.Infrastructure;
 
 namespace FS.AspNetCore.ResponseWrapper.OpenApi.Tests;
@@ -77,9 +78,9 @@ public sealed class RuntimeAgreementTests
         var (actualStatus, response) = await app.SendAsync(new HttpMethod(method), url, body);
 
         actualStatus.ShouldBe(status);
-        var problem = doc.Resolve(doc.Schema(
-            path, method.ToLowerInvariant(), status.ToString(System.Globalization.CultureInfo.InvariantCulture), "application/problem+json")!);
-        AssertDescribes(problem, response, "problem details");
+        var schema = doc.Schema(
+            path, method.ToLowerInvariant(), status.ToString(System.Globalization.CultureInfo.InvariantCulture), "application/problem+json")!;
+        new DocumentedSchema(doc.Root).Validate(schema, response).ShouldBeEmpty();
     }
 
     private static void AssertDescribes(JsonObject schema, JsonObject actual, string what)

@@ -196,7 +196,8 @@ public sealed class OperationBehaviorTests
 
         var error = doc.Component("ApiErrorResponse");
         OpenApiDoc.PropertyNames(error).ShouldBe(["success", "data", "message", "errors", "validationErrors", "metadata", "statusCode"]);
-        error["properties"]!["data"]!["type"]!.GetValue<string>().ShouldBe("null");
+        // Any value: null, or the body of an error result such as Conflict(body), which the runtime keeps as data.
+        error["properties"]!["data"]!["type"].ShouldBeNull();
         error["properties"]!["validationErrors"]!["additionalProperties"]!["type"]!.GetValue<string>().ShouldBe("array");
     }
 
@@ -272,7 +273,8 @@ public sealed class OperationBehaviorTests
         var doc = await app.GetDocumentNodeAsync();
 
         doc.Ref("/api/users/{id}", "get", "404", "application/problem+json").ShouldBe("ProblemDetails");
-        doc.Ref("/api/users", "post", "400", "application/problem+json").ShouldBe("HttpValidationProblemDetails");
+        doc.Schema("/api/users", "post", "400", "application/problem+json")!["oneOf"]!.AsArray().Select(OpenApiDoc.RefOf)
+            .ShouldBe(["HttpValidationProblemDetails", "ProblemDetails"]);
         doc.Ref("/api/users/{id}", "get", "500", "application/problem+json").ShouldBe("ProblemDetails");
         OpenApiDoc.PropertyNames(doc.Component("ProblemDetails")).ShouldBe(
             ["type", "title", "status", "detail", "instance", "code", "requestId", "correlationId", "errors", "traceId"]);

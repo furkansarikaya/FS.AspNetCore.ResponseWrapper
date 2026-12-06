@@ -45,6 +45,11 @@ public sealed class SchemaNamesTests
             .ShouldBe("ListOfListOfUserDto");
 
     [Fact]
+    public void Of_ByteArrayWasNamedByteOf_IsListOfByteLikeTheOtherAddOns() =>
+        SchemaNames.Of(new JsonSchema { Type = JsonObjectType.String, Format = JsonFormatStrings.Byte }, Document, typeof(byte[]))
+            .ShouldBe("ListOfByte");
+
+    [Fact]
     public void Of_Dictionary_ReturnsDictionaryOfValue() =>
         SchemaNames.Of(new JsonSchema { Type = JsonObjectType.Object, AdditionalPropertiesSchema = User }, Document)
             .ShouldBe("DictionaryOfUserDto");

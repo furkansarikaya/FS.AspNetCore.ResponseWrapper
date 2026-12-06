@@ -37,6 +37,15 @@
     <None Include="$(MSBuildThisFileDirectory)FS.AspNetCore.ResponseWrapper/icon.png" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
 
+  <!-- Microsoft.AspNetCore.OpenApi's XML-comment source generator is meant for applications: in these libraries (which
+       never call AddOpenApi) it only compiled unused types into the assembly. Applications still get it through the
+       package dependency. -->
+  <Target Name="RemoveOpenApiXmlCommentGenerator" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <Analyzer Remove="@(Analyzer)" Condition="'%(Filename)' == 'Microsoft.AspNetCore.OpenApi.SourceGenerators'" />
+    </ItemGroup>
+  </Target>
+
   <!-- Each package ships its own README.md when it has one, otherwise the repository README. -->
   <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)/README.md')">
     <None Include="$(MSBuildProjectDirectory)/README.md" Pack="true" PackagePath="\" />

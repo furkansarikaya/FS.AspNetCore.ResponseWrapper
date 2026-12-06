@@ -85,6 +85,11 @@ public sealed class ResponseWrapperOperationProcessor(IServiceProvider services)
             }
             else if (status >= 400 && wrapper.WrapErrorResponses)
             {
+                if (wrapper.ErrorFormat == ErrorResponseFormat.ProblemDetails && ResponseBodies.IsErrorData(DeclaredType(api, status)))
+                {
+                    continue; // ProblemDetails has no place for an error result's own body: the runtime writes it unchanged.
+                }
+
                 UseErrorSchema(context, response, schemas, wrapper, status);
                 Describe(response, status);
             }
@@ -115,9 +120,8 @@ public sealed class ResponseWrapperOperationProcessor(IServiceProvider services)
         }
 
         // NSwag invents a body for responses ApiExplorer does not type (IActionResult); the runtime leaves those alone.
-        var clrType = api.SupportedResponseTypes
-            .FirstOrDefault(r => r.StatusCode == status && r.Type is not null && r.Type != typeof(void))?.Type;
-        if (clrType is null || IsExcludedType(clrType, wrapper))
+        var clrType = DeclaredType(api, status);
+        if (clrType is null || ResponseBodies.IsWrittenRaw(clrType) || IsExcludedType(clrType, wrapper))
         {
             return;
         }
@@ -146,6 +150,9 @@ public sealed class ResponseWrapperOperationProcessor(IServiceProvider services)
         response.Schema = EnvelopeSchemas.ReferenceTo(schemas.Success(payload, name));
     }
 
+    private static Type? DeclaredType(ApiDescription api, int status) =>
+        api.SupportedResponseTypes.FirstOrDefault(r => r.StatusCode == status && r.Type is not null && r.Type != typeof(void))?.Type;
+
     // NSwag leaves a response without XML docs undescribed; the other OpenAPI add-ons use the status phrase.
     private static void Describe(OpenApiResponse response, int status)
     {
@@ -164,10 +171,16 @@ public sealed class ResponseWrapperOperationProcessor(IServiceProvider services)
     {
         if (wrapper.ErrorFormat == ErrorResponseFormat.ProblemDetails)
         {
-            // Field errors are written for validation failures, which the runtime reports as 400 (422 when remapped).
-            var validation = status is 400 or 422;
-            var problem = EnvelopeSchemas.ExtendProblem(
-                Generate(context, validation ? typeof(HttpValidationProblemDetails) : typeof(ProblemDetails)), validation);
+            var problem = EnvelopeSchemas.ExtendProblem(Generate(context, typeof(ProblemDetails)), validation: false);
+
+            // A validation failure (reported as 400, or 422 when remapped) writes errors as field -> messages; any other
+            // error at those statuses (BadRequestException, BadRequest("message")) writes the messages as an array.
+            if (status is 400 or 422)
+            {
+                var validation = EnvelopeSchemas.ExtendProblem(Generate(context, typeof(HttpValidationProblemDetails)), validation: true);
+                problem = new JsonSchema { OneOf = { validation, problem } };
+            }
+
             foreach (var media in response.Content.Values)
             {
                 ComponentPruner.Replaced(context.Document, media.Schema);
