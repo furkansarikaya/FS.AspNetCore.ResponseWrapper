@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using FS.AspNetCore.ResponseWrapper.Caching.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 
 namespace FS.AspNetCore.ResponseWrapper.Caching.Tests;
 
@@ -168,7 +169,7 @@ public sealed class CacheSafetyTests
     [Fact]
     public async Task Get_VaryByUserPolicy_StoreKeyDoesNotContainUserId()
     {
-        var store = new FakeOutputCacheStore(TimeProvider.System);
+        var store = new FakeOutputCacheStore(new FakeTimeProvider(CachingTestApp.Start));
         await using var app = await CachingTestApp.StartAsync(
             configureServices: s => s.AddSingleton<Microsoft.AspNetCore.OutputCaching.IOutputCacheStore>(store));
 
