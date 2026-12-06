@@ -4,6 +4,7 @@ using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
+using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace FS.AspNetCore.ResponseWrapper.Endpoints;
 
@@ -29,7 +30,8 @@ public static class ResponseWrapperEndpoints
     /// <item>minimal API endpoint: <c>true</c> when it carries <see cref="ResponseWrapperEndpointMetadata"/>
     /// (<c>.WithResponseWrapper()</c> on the endpoint or its group, or a <c>Result</c>/<c>Result&lt;T&gt;</c> return type);</item>
     /// <item>MVC action: <c>true</c> for <c>[ApiController]</c> actions, or for every action when
-    /// <see cref="ResponseWrapperOptions.WrapOnlyApiControllers"/> is <c>false</c>.</item>
+    /// <see cref="ResponseWrapperOptions.WrapOnlyApiControllers"/> is <c>false</c>;</item>
+    /// <item>Razor page (<see cref="PageActionDescriptor"/>): never.</item>
     /// </list>
     /// </returns>
     /// <remarks>
@@ -47,7 +49,7 @@ public static class ResponseWrapperEndpoints
         ArgumentNullException.ThrowIfNull(endpointMetadata);
         ArgumentNullException.ThrowIfNull(options);
 
-        bool hasMarker = false, hasHandler = false, isMvc = false, isApiController = false;
+        bool hasMarker = false, hasHandler = false, isMvc = false, isApiController = false, isPage = false;
         foreach (var item in endpointMetadata)
         {
             switch (item)
@@ -60,6 +62,9 @@ public static class ResponseWrapperEndpoints
                 case IApiBehaviorMetadata:
                     isApiController = true;
                     break;
+                case PageActionDescriptor:
+                    isPage = true;
+                    break;
                 case ActionDescriptor:
                     isMvc = true;
                     break;
@@ -67,6 +72,11 @@ public static class ResponseWrapperEndpoints
                     hasHandler = true;
                     break;
             }
+        }
+
+        if (isPage)
+        {
+            return false; // Razor pages render HTML; WrapOnlyApiControllers = false is about controllers.
         }
 
         if (hasHandler && !isMvc)

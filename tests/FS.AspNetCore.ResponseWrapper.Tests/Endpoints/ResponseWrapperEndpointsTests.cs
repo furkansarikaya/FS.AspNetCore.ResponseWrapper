@@ -5,6 +5,7 @@ using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace FS.AspNetCore.ResponseWrapper.Tests.Endpoints;
 
@@ -92,6 +93,16 @@ public sealed class ResponseWrapperEndpointsTests
         object[] metadata = [ResponseWrapperEndpointMetadata.Instance, new ControllerActionDescriptor()];
 
         var wrapped = ResponseWrapperEndpoints.IsWrapped(metadata, Defaults);
+
+        wrapped.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void IsWrapped_RazorPageWithWrapAllControllers_ReturnsFalse()
+    {
+        object[] metadata = [new PageActionDescriptor()];
+
+        var wrapped = ResponseWrapperEndpoints.IsWrapped(metadata, new ResponseWrapperOptions { WrapOnlyApiControllers = false });
 
         wrapped.ShouldBeFalse();
     }

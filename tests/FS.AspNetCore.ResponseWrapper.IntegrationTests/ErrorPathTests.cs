@@ -662,6 +662,23 @@ public sealed class ErrorPathTests
     }
 
     [Fact]
+    public async Task ExceptionHandler_RazorPageWithWrapAllControllers_WritesProblemDetailsWithRegistryStatus()
+    {
+        // A Razor page endpoint carries a PageActionDescriptor; compiling a .cshtml page is not needed to see the rule.
+        await using var app = await TestApp.StartAsync(
+            configureOptions: o => o.WrapOnlyApiControllers = false,
+            endpoints: e => e.MapGet("/page-throw", UserDto () => throw new Exceptions.NotFoundException("Page", 1))
+                .WithMetadata(new Microsoft.AspNetCore.Mvc.RazorPages.PageActionDescriptor()));
+
+        var response = await app.GetAsync("/page-throw");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        response.MediaType.ShouldBe("application/problem+json");
+        response.Has("success").ShouldBeFalse();
+        response.Json.GetProperty("code").GetString().ShouldBe("NOT_FOUND");
+    }
+
+    [Fact]
     public async Task BlockingTaskResult_AggregateOfNotFound_Returns404Envelope()
     {
         await using var app = await TestApp.StartAsync();

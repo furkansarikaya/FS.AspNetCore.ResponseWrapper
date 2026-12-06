@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using FS.AspNetCore.ResponseWrapper.Caching.Tests.Infrastructure;
+using FS.AspNetCore.ResponseWrapper.Models;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 
@@ -177,6 +179,88 @@ public sealed class CacheSafetyTests
 
         store.Entries.Count.ShouldBe(1);
         store.Entries.Keys.Single().ShouldNotContain("alice-secret-id");
+    }
+
+    [Fact]
+    public async Task Get_IncludeUserAgent_HitIsNotServedToOtherUserAgent()
+    {
+        await using var app = await CachingTestApp.StartAsync(
+            configureServices: s => s.Configure<ResponseWrapperOptions>(o => o.IncludeUserAgent = true));
+        await app.GetAsync("/api/cached/products", r => r.Headers.UserAgent.ParseAdd("alice/1.0"));
+
+        var other = await app.GetAsync("/api/cached/products", r => r.Headers.UserAgent.ParseAdd("bob/1.0"));
+
+        app.Calls.Count.ShouldBe(2);
+        other.Metadata.GetProperty("additional").GetProperty("userAgent").GetString().ShouldBe("bob/1.0");
+    }
+
+    [Fact]
+    public async Task Get_IncludeUserAgent_SameUserAgentIsServedFromCache()
+    {
+        await using var app = await CachingTestApp.StartAsync(
+            configureServices: s => s.Configure<ResponseWrapperOptions>(o => o.IncludeUserAgent = true));
+        await app.GetAsync("/api/cached/products", r => r.Headers.UserAgent.ParseAdd("alice/1.0"));
+
+        var hit = await app.GetAsync("/api/cached/products", r => r.Headers.UserAgent.ParseAdd("alice/1.0"));
+
+        app.Calls.Count.ShouldBe(1);
+        hit.Metadata.GetProperty("cache").GetProperty("hit").GetBoolean().ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Get_EchoedRequestHeader_HitIsNotServedToOtherHeaderValue()
+    {
+        await using var app = await CachingTestApp.StartAsync(
+            configureServices: s => s.Configure<ResponseWrapperOptions>(o => o.EchoedRequestHeaders = ["X-Tenant"]));
+        await app.GetAsync("/api/cached/products", r => r.Headers.Add("X-Tenant", "tenant-a"));
+
+        var other = await app.GetAsync("/api/cached/products", r => r.Headers.Add("X-Tenant", "tenant-b"));
+
+        app.Calls.Count.ShouldBe(2);
+        other.Metadata.GetProperty("additional").GetProperty("X-Tenant").GetString().ShouldBe("tenant-b");
+    }
+
+    [Fact]
+    public async Task Get_IncludeClientIp_HitIsNotServedToOtherClient()
+    {
+        await using var app = await CachingTestApp.StartAsync(
+            configureServices: s => s.Configure<ResponseWrapperOptions>(o => o.IncludeClientIp = true),
+            usePipelineCaching: UseClientIpFromHeader);
+        await app.GetAsync("/api/cached/products", r => r.Headers.Add(ClientIpHeader, "10.0.0.1"));
+
+        var other = await app.GetAsync("/api/cached/products", r => r.Headers.Add(ClientIpHeader, "10.0.0.2"));
+
+        app.Calls.Count.ShouldBe(2);
+        other.Metadata.GetProperty("additional").GetProperty("clientIp").GetString().ShouldBe("10.0.0.2");
+    }
+
+    [Fact]
+    public async Task Get_IncludeClientIp_StoreKeyDoesNotContainIp()
+    {
+        var store = new FakeOutputCacheStore(new FakeTimeProvider(CachingTestApp.Start));
+        await using var app = await CachingTestApp.StartAsync(
+            configureServices: s => s
+                .Configure<ResponseWrapperOptions>(o => o.IncludeClientIp = true)
+                .AddSingleton<Microsoft.AspNetCore.OutputCaching.IOutputCacheStore>(store),
+            usePipelineCaching: UseClientIpFromHeader);
+
+        await app.GetAsync("/api/cached/products", r => r.Headers.Add(ClientIpHeader, "10.0.0.1"));
+
+        store.Entries.Count.ShouldBe(1);
+        store.Entries.Keys.Single().ShouldNotContain("10.0.0.1");
+    }
+
+    private const string ClientIpHeader = "X-Test-Client-Ip";
+
+    /// <summary>TestServer requests have no remote address; the test sets one per request.</summary>
+    private static void UseClientIpFromHeader(WebApplication app)
+    {
+        app.Use((context, next) =>
+        {
+            context.Connection.RemoteIpAddress = IPAddress.Parse(context.Request.Headers[ClientIpHeader].ToString());
+            return next(context);
+        });
+        app.UseResponseWrapperCaching();
     }
 
     [Fact]

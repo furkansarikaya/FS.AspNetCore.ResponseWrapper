@@ -11,7 +11,11 @@ namespace FS.AspNetCore.ResponseWrapper.Caching.Internal;
 /// <see cref="ResponseWrapperCachePolicy"/> (inside it). Stored as an <c>HttpContext</c> feature; its presence tells the
 /// policy that the middleware wraps Output Caching.
 /// </summary>
-internal sealed class CacheRequestState(HttpContext httpContext, DateTimeOffset requestTime, long startTimestamp)
+internal sealed class CacheRequestState(
+    HttpContext httpContext,
+    DateTimeOffset requestTime,
+    long startTimestamp,
+    ClientDetailsVary? clientDetails = null)
 {
     /// <summary>
     /// Carries the store time of an entry from the miss that stored it to the hits that replay it. Set before the
@@ -28,6 +32,9 @@ internal sealed class CacheRequestState(HttpContext httpContext, DateTimeOffset 
     public DateTimeOffset RequestTime { get; } = requestTime;
 
     public long StartTimestamp { get; } = startTimestamp;
+
+    /// <summary>Request values the core copies into <c>metadata.additional</c>; the cache key varies on them.</summary>
+    public ClientDetailsVary ClientDetails { get; } = clientDetails ?? ClientDetailsVary.None;
 
     /// <summary>The Output Caching context, once a ResponseWrapper policy allowed caching for the request.</summary>
     public OutputCacheContext? CacheContext { get; private set; }

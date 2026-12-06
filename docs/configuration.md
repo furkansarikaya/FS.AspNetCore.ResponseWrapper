@@ -28,7 +28,7 @@ Namespace `FS.AspNetCore.ResponseWrapper.Models`.
 | `WrapSuccessResponses` | `true` | Wrap 2xx responses in the envelope. |
 | `WrapErrorResponses` | `true` | Turn exceptions and 4xx/5xx results into error responses. When `false`, the exception handler declines and the framework's ProblemDetails answers. |
 | `ErrorFormat` | `ErrorResponseFormat.Envelope` | `Envelope` or `ProblemDetails` (RFC 9457). See [Error handling](error-handling.md#problemdetails-mode). |
-| `WrapOnlyApiControllers` | `true` | MVC: wrap only controllers with `[ApiController]` (class or assembly). `false` wraps every controller. |
+| `WrapOnlyApiControllers` | `true` | MVC: wrap only controllers with `[ApiController]` (class or assembly). `false` wraps every controller. Razor pages are never wrapped. |
 | `ExcludedPaths` | `[]` | Path prefixes never wrapped. Matched by whole segments, case-insensitive: `/health` matches `/health` and `/health/ready`, not `/healthz`. A trailing `/` is ignored (`/health/` is `/health`); `/` alone matches only the root path. Must start with `/`. |
 | `ExcludedTypes` | `[]` | Result or data types never wrapped; derived types match too. Applies to the value of a `Result<T>` success as well (its declared `T` or the runtime type): it is written as the plain value, with the status from `WithHttpStatus`. |
 

@@ -140,7 +140,8 @@ envelopes:
 }
 ```
 
-To wrap controllers without `[ApiController]` too, set `options.WrapOnlyApiControllers = false`.
+To wrap controllers without `[ApiController]` too, set `options.WrapOnlyApiControllers = false`. Razor pages are never
+wrapped.
 
 ## Minimal APIs
 

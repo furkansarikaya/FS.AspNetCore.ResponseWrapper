@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
+using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -192,10 +193,13 @@ internal sealed class ApiResponseWrapperFilter(
         return true;
     }
 
-    /// <summary>Path exclusions, <c>[SkipApiResponseWrapper]</c> and <see cref="ResponseWrapperOptions.WrapOnlyApiControllers"/>.</summary>
+    /// <summary>
+    /// Path exclusions, <c>[SkipApiResponseWrapper]</c> and <see cref="ResponseWrapperOptions.WrapOnlyApiControllers"/>.
+    /// Razor pages (global MVC filters run for them too) are never wrapped.
+    /// </summary>
     private bool AppliesTo(ResultExecutingContext context)
     {
-        if (RequestFilter.IsExcluded(context.HttpContext, _options))
+        if (context.ActionDescriptor is PageActionDescriptor || RequestFilter.IsExcluded(context.HttpContext, _options))
         {
             return false;
         }

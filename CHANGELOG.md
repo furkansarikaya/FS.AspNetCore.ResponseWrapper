@@ -190,6 +190,13 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
   that object rewritten on hits; only objects with a root boolean `success` are refreshed.
 - Transformation: `Partial` and `Email` masking could keep half of a surrogate pair (emoji and other non-BMP
   characters), which was written as `U+FFFD` and revealed part of the masked character; the whole character is masked.
+- Caching: with `IncludeUserAgent`, `IncludeClientIp`, `IncludeRequestSize` or `EchoedRequestHeaders`, a hit replayed
+  the `metadata.additional` values of the client that filled the cache (its IP address, user agent, echoed headers) to
+  every other client. The cache key now varies on those request values (the IP address hashed), so each client only
+  gets an entry built from its own values.
+- `WrapOnlyApiControllers = false` also wrapped Razor pages: a page handler's `NotFound()` or `ObjectResult` became a
+  JSON envelope and a page exception an error envelope. Razor pages are never wrapped; their exceptions get RFC 9457
+  ProblemDetails, and `ResponseWrapperEndpoints.IsWrapped` returns `false` for them.
 
 - OpenAPI: the Swashbuckle schema filter crashed because its options were not registered; registration overloads were
   ambiguous (CS0121) in Swashbuckle, NSwag and Scalar; NSwag wrapped non-API endpoints and added fake 400/401 responses;

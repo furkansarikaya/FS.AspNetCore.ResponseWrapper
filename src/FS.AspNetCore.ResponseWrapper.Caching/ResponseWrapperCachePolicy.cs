@@ -16,7 +16,8 @@ namespace FS.AspNetCore.ResponseWrapper.Caching;
 /// Output Caching policy for ResponseWrapper envelopes. It decides on its own (with or without Output Caching's default
 /// policy in front of it) what may be cached:
 /// <list type="bullet">
-/// <item>only <c>GET</c>/<c>HEAD</c> requests, varied by every query key;</item>
+/// <item>only <c>GET</c>/<c>HEAD</c> requests, varied by every query key and by the client details the core copies
+/// into <c>metadata.additional</c> (user agent, client IP, request size, echoed headers) when they are enabled;</item>
 /// <item>no request with an <c>Authorization</c> header or an authenticated user, unless
 /// <see cref="ResponseWrapperCachePolicyOptions.VaryByUser"/> caches them per user;</item>
 /// <item>only <c>200</c> responses without <c>Set-Cookie</c> and without <c>Cache-Control: no-store</c>/<c>private</c>
@@ -28,6 +29,7 @@ namespace FS.AspNetCore.ResponseWrapper.Caching;
 public sealed class ResponseWrapperCachePolicy : IOutputCachePolicy
 {
     private const string UserVaryKey = "FS.ResponseWrapper.User";
+    private const string ClientIpVaryKey = "FS.ResponseWrapper.ClientIp";
 
     private readonly ResponseWrapperCachePolicyOptions _options;
     private int _missingMiddlewareReported;
@@ -83,6 +85,8 @@ public sealed class ResponseWrapperCachePolicy : IOutputCachePolicy
         {
             context.CacheVaryByRules.VaryByValues[UserVaryKey] = userKey;
         }
+
+        VaryByClientDetails(context, state.ClientDetails);
 
         state.Attach(context, wasAuthenticated: userKey is not null);
 
@@ -166,9 +170,31 @@ public sealed class ResponseWrapperCachePolicy : IOutputCachePolicy
         }
 
         // The key reaches the cache store (Redis keys, logs): store a hash, not the user id.
-        userKey = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(userId)));
+        userKey = Hash(userId);
         return true;
     }
+
+    /// <summary>
+    /// Client details the core copies into <c>metadata.additional</c> (user agent, echoed headers, client IP) are part of
+    /// the stored body and are not refreshed on a hit, so they vary the key: a client never sees another client's values.
+    /// </summary>
+    private static void VaryByClientDetails(OutputCacheContext context, ClientDetailsVary details)
+    {
+        var rules = context.CacheVaryByRules;
+        if (details.Headers.Length > 0)
+        {
+            rules.HeaderNames = StringValues.Concat(rules.HeaderNames, details.Headers);
+        }
+
+        if (details.ClientIp)
+        {
+            // Hashed like the user key: the IP address must not reach the cache store.
+            var ip = context.HttpContext.Connection.RemoteIpAddress?.ToString() ?? string.Empty;
+            rules.VaryByValues[ClientIpVaryKey] = Hash(ip);
+        }
+    }
+
+    private static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     private static bool IsAuthenticated(ClaimsPrincipal user) => user.Identities.Any(static i => i.IsAuthenticated);
 

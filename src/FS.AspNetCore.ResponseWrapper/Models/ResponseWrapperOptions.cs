@@ -70,8 +70,8 @@ public class ResponseWrapperOptions
     public ErrorResponseFormat ErrorFormat { get; set; } = ErrorResponseFormat.Envelope;
 
     /// <summary>
-    /// Wraps MVC results only for controllers marked with <c>[ApiController]</c> (class or assembly level).
-    /// Default: <c>true</c>.
+    /// Wraps MVC results only for controllers marked with <c>[ApiController]</c> (class or assembly level); <c>false</c>
+    /// wraps every controller. Razor pages are never wrapped. Default: <c>true</c>.
     /// </summary>
     public bool WrapOnlyApiControllers { get; set; } = true;
 

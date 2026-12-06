@@ -29,10 +29,11 @@ internal sealed class ResponseWrapperCachingMiddleware(
 
     private readonly bool _includeCacheMetadata = cachingOptions.Value.IncludeCacheMetadata;
     private readonly ResponseWrapperOptions _wrapperOptions = wrapperOptions.Value;
+    private readonly ClientDetailsVary _clientDetails = ClientDetailsVary.From(wrapperOptions.Value);
 
     public async Task InvokeAsync(HttpContext context)
     {
-        var state = new CacheRequestState(context, timeProvider.GetUtcNow(), timeProvider.GetTimestamp());
+        var state = new CacheRequestState(context, timeProvider.GetUtcNow(), timeProvider.GetTimestamp(), _clientDetails);
         context.Features.Set(state);
 
         try

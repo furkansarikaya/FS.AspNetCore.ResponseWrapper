@@ -400,7 +400,7 @@ A metadata key equal to an existing member (`code`, `errors`, ...) is ignored.
 ## Endpoints that are not wrapped
 
 Exceptions from endpoints the wrapper does not wrap — a Minimal API endpoint without `.WithResponseWrapper()`, a
-controller without `[ApiController]` (while `WrapOnlyApiControllers` is on), a Razor page — get RFC 9457 ProblemDetails
+controller without `[ApiController]` (while `WrapOnlyApiControllers` is on), a Razor page (whatever the option) — get RFC 9457 ProblemDetails
 instead of an envelope. The registry still decides the status and code, so a `NotFoundException` stays a 404:
 
 ```json
