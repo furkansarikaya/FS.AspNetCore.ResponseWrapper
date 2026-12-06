@@ -94,6 +94,22 @@ public sealed class ErrorRegistryTests
         error.Code.ShouldBe("INVALID_ARGUMENT");
     }
 
+    [Theory]
+    [InlineData(413, 413, "HTTP_413")]
+    [InlineData(408, 408, "TIMEOUT")]
+    [InlineData(400, 400, "BAD_REQUEST")]
+    [InlineData(500, 400, "BAD_REQUEST")]
+    public void Describe_BadHttpRequestException_UsesItsClientErrorStatus(int thrownStatus, int status, string code)
+    {
+        var registry = Create();
+
+        var error = registry.Describe(new BadHttpRequestException("Request body too large: 100 bytes", thrownStatus));
+
+        error.HttpStatus.ShouldBe(status);
+        error.Code.ShouldBe(code);
+        error.Errors.ShouldNotContain("Request body too large: 100 bytes");
+    }
+
     [Fact]
     public void Describe_UnmappedException_DoesNotExposeMessage()
     {

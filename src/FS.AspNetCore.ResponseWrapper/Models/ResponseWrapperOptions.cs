@@ -216,6 +216,15 @@ public class ResponseWrapperOptions
             500, null, null, ExposeMessage: true, DetailInErrors: false, ValidationErrors: null,
             StatusOf: ex => ((CustomHttpStatusException)ex).HttpStatusCode);
 
+        // The server's own verdict on a bad request (body over MaxRequestBodySize: 413, malformed request, minimal API
+        // binding failure with ThrowOnBadRequest): a client error with the status it carries, never a 500. Its message
+        // names parameters and limits, so it is not shown.
+        _exceptionMappings[typeof(Microsoft.AspNetCore.Http.BadHttpRequestException)] = new ExceptionMapping(
+            400, null, null, ExposeMessage: false, DetailInErrors: false, ValidationErrors: null,
+            StatusOf: ex => ((Microsoft.AspNetCore.Http.BadHttpRequestException)ex).StatusCode is >= 400 and <= 499 and var status
+                ? status
+                : 400);
+
         // System exceptions: messages may carry paths, hosts or SQL, so they are never shown.
         MapException<UnauthorizedAccessException>(401, "UNAUTHORIZED");
         MapException<ArgumentException>(500, "INVALID_ARGUMENT");

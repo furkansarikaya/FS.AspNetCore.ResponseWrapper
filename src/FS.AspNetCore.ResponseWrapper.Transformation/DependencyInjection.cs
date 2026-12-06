@@ -1,6 +1,7 @@
 using FS.AspNetCore.ResponseWrapper.Models;
 using FS.AspNetCore.ResponseWrapper.Transformation.FieldSelection;
 using FS.AspNetCore.ResponseWrapper.Transformation.Masking;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -56,6 +57,7 @@ public static class DependencyInjection
         services.TryAddSingleton<JsonMaskingSetup>();
         services.AddSingleton<IPostConfigureOptions<MvcJsonOptions>>(sp => sp.GetRequiredService<JsonMaskingSetup>());
         services.AddSingleton<IPostConfigureOptions<HttpJsonOptions>>(sp => sp.GetRequiredService<JsonMaskingSetup>());
+        services.AddSingleton<IPostConfigureOptions<MvcOptions>, MaskingFormatterSetup>();
 
         services.TryAddSingleton<FieldSelectionTransformer>();
         services.AddOptions<ResponseWrapperOptions>()

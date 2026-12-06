@@ -64,6 +64,13 @@ app.MapGet("/keys2", () => TypedResults.Ok(new Secret("sk_live_123")));         
 ```
 
 Configure serialization through `ConfigureHttpJsonOptions` / `AddJsonOptions` instead of passing options per result.
+
+MVC output formatters that do not write with the masked JSON options — XML (`AddXmlSerializerFormatters()`,
+`AddXmlDataContractSerializerFormatters()`), Newtonsoft.Json, a JSON formatter with its own options — decline every type
+with a `[Mask]` member anywhere in its declared graph (properties, fields, record parameters, collection elements,
+dictionary values). A client asking for `Accept: application/xml` then gets the masked JSON, or `406` when
+`ReturnHttpNotAcceptable` is set; it never gets the unmasked values. Types without `[Mask]` members are negotiated as
+before. Members typed `object` are not followed: a masked object reached only through one is protected by JSON alone.
 On a wrapped endpoint the result's value is re-serialized with the application's options, so it is masked.
 
 ### Strategies

@@ -68,6 +68,11 @@ public sealed class ErrorPathsController(IResponseContext responseContext) : Con
     [HttpGet("system-unauthorized")]
     public UserDto SystemUnauthorized() => throw new UnauthorizedAccessException("Access to C:\\secrets\\key.pem denied");
 
+    // What Kestrel throws when an action reads a body over MaxRequestBodySize.
+    [HttpGet("body-too-large")]
+    public UserDto BodyTooLarge() =>
+        throw new BadHttpRequestException("Request body too large. The max request body size is 100 bytes.", 413);
+
     [HttpGet("application-exception")]
     public UserDto ApplicationError() => throw new ApplicationException("db host 10.0.0.5 unreachable");
 

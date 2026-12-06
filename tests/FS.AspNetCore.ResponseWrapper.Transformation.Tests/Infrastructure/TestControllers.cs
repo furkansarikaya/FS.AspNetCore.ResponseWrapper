@@ -42,6 +42,13 @@ public sealed record Card([Mask(MaskStrategy.CreditCard)] string Number, string 
 
 public sealed record Wallet(int Id, List<Card> Cards);
 
+public sealed class Part
+{
+    public int Id { get; set; }
+
+    public string Name { get; set; } = "";
+}
+
 public sealed class DuckPage
 {
     public List<Customer> Items { get; set; } = [];
@@ -106,6 +113,12 @@ public sealed class TransformationController : ControllerBase
 
     [HttpGet("wallet")]
     public Wallet Wallet() => new(7, [new("4111 1111 1111 1234", "Ada"), new("5500-0000-0000-9876", "Grace")]);
+
+    [HttpGet("part")]
+    public Part Part() => new() { Id = 3, Name = "bolt" };
+
+    [HttpGet("customers-by-name")]
+    public Dictionary<string, Customer> CustomersByName() => new() { ["ada"] = Samples.Ada() };
 
     [HttpGet("text")]
     public string Text() => "plain";

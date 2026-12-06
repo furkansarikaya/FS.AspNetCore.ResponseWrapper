@@ -233,6 +233,9 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
     the document now says `204`.
 - OpenAPI: NSwag named the envelope of a `byte[]` `ApiResponseOfByteOf`; it is `ApiResponseOfListOfByte`, as in the other
   two packages.
+- `BadHttpRequestException` (a body over Kestrel's `MaxRequestBodySize`, a malformed request, a minimal API binding
+  failure with `ThrowOnBadRequest`) was answered `500 INTERNAL_ERROR` and logged as an unhandled error; it is now a client
+  error with the status it carries (413, 400...) and that status's default code and configured message.
 - OpenAPI, Scalar: the Microsoft.AspNetCore.OpenApi XML-comment source generator compiled unused types into both
   assemblies (about 300 KB each); it no longer runs for the library projects. Applications still get it.
 
@@ -251,6 +254,11 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
 - Dependency advisories resolved: the Caching package no longer pulls `System.Security.Cryptography.Pkcs` (via
   `Microsoft.Extensions.Caching.SqlServer`); SourceLink 11 fixes the `Microsoft.Build.Tasks.Git` advisory.
 
+- Transformation: `[Mask]` is part of the System.Text.Json contract, so an MVC output formatter that does not write with
+  the masked JSON options (XML from `AddXmlSerializerFormatters()` / `AddXmlDataContractSerializerFormatters()`,
+  Newtonsoft.Json, a JSON formatter with its own options) wrote the unmasked values, and any client could pick it with
+  `Accept: application/xml`. Those formatters now decline types with `[Mask]` members: such responses are written as
+  masked JSON, or `406` when `ReturnHttpNotAcceptable` is set.
 - OpenAPI: examples no longer contain the generation time.
 
 ### Performance

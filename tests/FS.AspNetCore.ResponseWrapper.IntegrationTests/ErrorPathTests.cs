@@ -727,6 +727,51 @@ public sealed class ErrorPathTests
         response.Headers.ETag.ShouldBeNull();
     }
 
+    // ----- client errors the server raises as BadHttpRequestException -----
+
+    [Fact]
+    public async Task BadHttpRequestException_BodyTooLarge_Returns413EnvelopeInsteadOf500()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/body-too-large");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+        response.Json.GetProperty("success").GetBoolean().ShouldBeFalse();
+        response.Json.GetProperty("statusCode").GetString().ShouldBe("HTTP_413");
+        response.Json.GetProperty("message").GetString().ShouldBe(Microsoft.AspNetCore.WebUtilities.ReasonPhrases.GetReasonPhrase(413));
+        response.Body.ShouldNotContain("max request body size");
+    }
+
+    [Fact]
+    public async Task BadHttpRequestException_UnwrappedEndpoint_ReturnsProblemDetailsWithItsStatus()
+    {
+        await using var app = await TestApp.StartAsync(endpoints: e => e.MapGet(
+            "/plain-bad-request",
+            string () => throw new BadHttpRequestException("Required parameter \"int id\" was not provided.")));
+
+        var response = await app.GetAsync("/plain-bad-request");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        response.MediaType.ShouldBe("application/problem+json");
+        response.Json.GetProperty("code").GetString().ShouldBe("BAD_REQUEST");
+        response.Body.ShouldNotContain("int id");
+    }
+
+    [Fact]
+    public async Task MinimalApi_MalformedJsonBodyWithThrowOnBadRequest_ReturnsBadRequestEnvelope()
+    {
+        await using var app = await TestApp.StartAsync(
+            configureServices: s => s.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(o => o.ThrowOnBadRequest = true),
+            endpoints: e => e.MapPost("/minimal-sign-up", (SignUpRequest request) => request).WithResponseWrapper());
+
+        var response = await app.PostJsonAsync("/minimal-sign-up", "{bad");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        response.Json.GetProperty("success").GetBoolean().ShouldBeFalse();
+        response.Json.GetProperty("statusCode").GetString().ShouldBe("BAD_REQUEST");
+    }
+
     private static Task<TestApp> StartProblemDetailsAppAsync() =>
         TestApp.StartAsync(o => o.ErrorFormat = ErrorResponseFormat.ProblemDetails);
 }

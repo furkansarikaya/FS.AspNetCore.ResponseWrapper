@@ -152,7 +152,20 @@ response type into `data.items` (a `MapPagination` source, an `IPagedResult<T>` 
 otherwise. It applies the same rules as the runtime and uses reflection, so call it while generating documents, not per
 request.
 
-## Known limitation
+## Known limitations
+
+Request binding runs before endpoint filters. When a parameter cannot be bound (malformed JSON body, missing required
+value, form over its limits), the framework answers `400` itself — empty or as its own ProblemDetails — and the
+`.WithResponseWrapper()` filter never runs, so that response is not an envelope. MVC actions do not have this gap: model
+binding failures reach the wrapper as validation results. To get an envelope, let the framework throw instead and keep
+`app.UseExceptionHandler()`:
+
+```csharp
+builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
+```
+
+The thrown `BadHttpRequestException` becomes a `400` error envelope with code `BAD_REQUEST` on wrapped endpoints and
+ProblemDetails on the others; its message (which names the parameter) is not shown.
 
 A `JsonHttpResult<T>` (`TypedResults.Json(value, serializerOptions)`) is wrapped with the application's JSON options;
 custom `JsonSerializerOptions` passed to the result are not preserved. Use `.SkipResponseWrapper()` on such endpoints, or

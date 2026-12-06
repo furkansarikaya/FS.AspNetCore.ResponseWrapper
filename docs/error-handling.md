@@ -140,12 +140,17 @@ Messages of framework exceptions can contain paths, host names or SQL, so they a
 | Exception | Status | Code |
 |---|---|---|
 | `UnauthorizedAccessException` | 401 | `UNAUTHORIZED` |
+| `BadHttpRequestException` (and Kestrel's) | its `StatusCode` when 4xx, else 400 | default code of the status (`BAD_REQUEST`, `HTTP_413`...) |
 | `ArgumentException` (and derived) | 500 | `INVALID_ARGUMENT` |
 | `InvalidOperationException` | 500 | `INVALID_OPERATION` |
 | `NotSupportedException` | 500 | `NOT_SUPPORTED` |
 | `System.TimeoutException` | 500 | `TIMEOUT` |
 | `ApplicationException` | 500 | `APPLICATION_ERROR` |
 | anything else | 500 | `INTERNAL_ERROR` |
+
+`BadHttpRequestException` is the server's verdict on a bad request: Kestrel throws it when an action reads a body over
+`MaxRequestBodySize` (413) or a malformed request, and minimal APIs throw it for binding failures when
+`RouteHandlerOptions.ThrowOnBadRequest` is set. It is a client error with the configured message for its status.
 
 A 500 response never contains exception text:
 

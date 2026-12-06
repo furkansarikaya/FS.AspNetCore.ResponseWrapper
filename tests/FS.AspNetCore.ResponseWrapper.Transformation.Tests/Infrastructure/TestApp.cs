@@ -53,11 +53,17 @@ public sealed class TestApp : IAsyncDisposable
         return new TestApp(app);
     }
 
-    public async Task<TestResponse> GetAsync(string url)
+    public async Task<TestResponse> GetAsync(string url, string? accept = null)
     {
-        using var response = await Client.GetAsync(new Uri(url, UriKind.Relative), TestContext.Current.CancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(url, UriKind.Relative));
+        if (accept is not null)
+        {
+            request.Headers.Accept.ParseAdd(accept);
+        }
+
+        using var response = await Client.SendAsync(request, TestContext.Current.CancellationToken);
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        return new TestResponse(response.StatusCode, body);
+        return new TestResponse(response.StatusCode, body, response.Content.Headers.ContentType?.MediaType);
     }
 
     public async ValueTask DisposeAsync()
@@ -67,7 +73,7 @@ public sealed class TestApp : IAsyncDisposable
     }
 }
 
-public sealed record TestResponse(HttpStatusCode StatusCode, string Body)
+public sealed record TestResponse(HttpStatusCode StatusCode, string Body, string? MediaType = null)
 {
     public JsonElement Json => JsonElement.Parse(Body);
 
