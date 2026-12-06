@@ -31,7 +31,10 @@ public sealed class OptionsTests
     {
         await using var app = await TestApp.StartAsync(o => o.ExcludedPaths = ["/health"]);
 
-        await Should.ThrowAsync<Exception>(() => app.GetAsync("/health/boom"));
+        var response = await app.GetAsync("/health/boom");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        response.Body.ShouldNotContain("success");
     }
 
     [Fact]

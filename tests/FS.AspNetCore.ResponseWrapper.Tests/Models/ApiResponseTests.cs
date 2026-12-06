@@ -43,4 +43,15 @@ public sealed class ApiResponseTests
 
         json.ShouldBe("""{"success":true,"data":1}""");
     }
+
+    [Fact]
+    public void Serialize_ValidationErrors_WrittenAsCamelCaseObject()
+    {
+        var response = ApiResponse<object>.ErrorResult("required");
+        response.ValidationErrors = new Dictionary<string, string[]> { ["email"] = ["required"] };
+
+        var json = JsonSerializer.Serialize(response, Web);
+
+        json.ShouldBe("""{"success":false,"data":null,"errors":["required"],"validationErrors":{"email":["required"]}}""");
+    }
 }

@@ -88,9 +88,20 @@ public sealed class ErrorHandlingTests
     }
 
     [Fact]
-    public async Task WrapErrorResponsesDisabled_LetsExceptionPropagate()
+    public async Task WrapErrorResponsesDisabled_LeavesExceptionToFrameworkHandler()
     {
         await using var app = await TestApp.StartAsync(o => o.WrapErrorResponses = false);
+
+        var response = await app.GetAsync("/api/errors/not-found");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        response.Body.ShouldNotContain("success");
+    }
+
+    [Fact]
+    public async Task NoExceptionHandling_LetsExceptionPropagate()
+    {
+        await using var app = await TestApp.StartAsync(errorPipeline: ErrorPipeline.None);
 
         await Should.ThrowAsync<Exception>(() => app.GetAsync("/api/errors/not-found"));
     }

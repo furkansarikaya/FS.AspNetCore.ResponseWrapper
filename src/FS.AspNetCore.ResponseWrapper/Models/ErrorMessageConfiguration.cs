@@ -1,5 +1,5 @@
 /// <summary>
-/// Configuration class for customizing error messages returned by the GlobalExceptionHandlingMiddleware.
+/// Configuration class for customizing error messages returned by the ResponseWrapper exception handler and error results.
 /// This class enables complete control over user-facing error messages while maintaining fallback
 /// defaults to ensure the system never returns empty or null error messages.
 /// </summary>
@@ -217,6 +217,18 @@ public class ErrorMessageConfiguration
     /// </example>
     public string? UnexpectedErrorMessage { get; set; }
 
+    /// <summary>Message for 408 responses. Default: "The request timed out. Please try again later."</summary>
+    public string? TimeoutErrorMessage { get; set; }
+
+    /// <summary>Message for 409 responses. Default: "The request conflicts with the current state of the resource"</summary>
+    public string? ConflictErrorMessage { get; set; }
+
+    /// <summary>Message for 429 responses. Default: "Too many requests. Please slow down and try again later."</summary>
+    public string? TooManyRequestsErrorMessage { get; set; }
+
+    /// <summary>Message for 503 responses. Default: "Service temporarily unavailable. Please try again later."</summary>
+    public string? ServiceUnavailableErrorMessage { get; set; }
+
     /// <summary>
     /// Gets the appropriate error message for validation exceptions, using custom message if provided
     /// or falling back to a sensible default. This method implements the message resolution strategy.
@@ -282,4 +294,20 @@ public class ErrorMessageConfiguration
     /// <returns>The unexpected error message to display to users</returns>
     public string GetUnexpectedErrorMessage() => 
         !string.IsNullOrWhiteSpace(UnexpectedErrorMessage) ? UnexpectedErrorMessage : "An unexpected error occurred";
+
+    /// <summary>Message for 408 responses, configured or default.</summary>
+    public string GetTimeoutErrorMessage() =>
+        !string.IsNullOrWhiteSpace(TimeoutErrorMessage) ? TimeoutErrorMessage : "The request timed out. Please try again later.";
+
+    /// <summary>Message for 409 responses, configured or default.</summary>
+    public string GetConflictErrorMessage() =>
+        !string.IsNullOrWhiteSpace(ConflictErrorMessage) ? ConflictErrorMessage : "The request conflicts with the current state of the resource";
+
+    /// <summary>Message for 429 responses, configured or default.</summary>
+    public string GetTooManyRequestsErrorMessage() =>
+        !string.IsNullOrWhiteSpace(TooManyRequestsErrorMessage) ? TooManyRequestsErrorMessage : "Too many requests. Please slow down and try again later.";
+
+    /// <summary>Message for 503 responses, configured or default.</summary>
+    public string GetServiceUnavailableErrorMessage() =>
+        !string.IsNullOrWhiteSpace(ServiceUnavailableErrorMessage) ? ServiceUnavailableErrorMessage : "Service temporarily unavailable. Please try again later.";
 }

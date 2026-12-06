@@ -1,6 +1,5 @@
 using BenchmarkDotNet.Attributes;
 using FS.AspNetCore.ResponseWrapper.Exceptions;
-using FS.AspNetCore.ResponseWrapper.Middlewares;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
@@ -30,7 +29,7 @@ public class PipelineBenchmarks
         builder.Services.AddResponseWrapper(o => o.ExcludedPaths = ["/raw"]);
 
         _app = builder.Build();
-        _app.UseMiddleware<GlobalExceptionHandlingMiddleware>();
+        _app.UseExceptionHandler();
         _app.MapControllers();
         _app.StartAsync().GetAwaiter().GetResult();
         _client = _app.GetTestClient();

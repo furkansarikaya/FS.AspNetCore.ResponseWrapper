@@ -25,6 +25,7 @@ internal sealed class ResponseMetadataBuilder(
         HttpContext httpContext,
         IReadOnlyDictionary<string, object>? dataMetadata,
         IResponseContext? responseContext,
+        IReadOnlyDictionary<string, object?>? resultMetadata,
         PaginationMetadata? pagination)
     {
         var tracking = Track(httpContext);
@@ -51,7 +52,7 @@ internal sealed class ResponseMetadataBuilder(
             metadata.Query = ReadQueryStatistics(httpContext);
         }
 
-        metadata.Additional = await BuildAdditionalAsync(httpContext, dataMetadata, responseContext);
+        metadata.Additional = await BuildAdditionalAsync(httpContext, dataMetadata, responseContext, resultMetadata);
         return metadata;
     }
 
@@ -70,7 +71,8 @@ internal sealed class ResponseMetadataBuilder(
     private async ValueTask<Dictionary<string, object>?> BuildAdditionalAsync(
         HttpContext httpContext,
         IReadOnlyDictionary<string, object>? dataMetadata,
-        IResponseContext? responseContext)
+        IResponseContext? responseContext,
+        IReadOnlyDictionary<string, object?>? resultMetadata)
     {
         Dictionary<string, object>? additional = null;
 
@@ -89,6 +91,14 @@ internal sealed class ResponseMetadataBuilder(
         if (responseContext is not null)
         {
             foreach (var (key, value) in responseContext.Metadata)
+            {
+                Set(key, value);
+            }
+        }
+
+        if (resultMetadata is not null)
+        {
+            foreach (var (key, value) in resultMetadata)
             {
                 Set(key, value);
             }

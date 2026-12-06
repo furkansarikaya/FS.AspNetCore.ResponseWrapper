@@ -18,7 +18,7 @@ namespace FS.AspNetCore.ResponseWrapper.Exceptions;
 /// same structured error response format as other exception types, ensuring consistent client-side
 /// error handling regardless of the specific HTTP status code used.
 /// 
-/// **Framework Integration**: The exception integrates seamlessly with the GlobalExceptionHandlingMiddleware
+/// **Framework Integration**: The exception integrates seamlessly with the ResponseWrapper exception handler
 /// to ensure that custom status codes are properly applied to HTTP responses while maintaining
 /// all other ResponseWrapper functionality such as error codes, metadata, and logging.
 /// </remarks>

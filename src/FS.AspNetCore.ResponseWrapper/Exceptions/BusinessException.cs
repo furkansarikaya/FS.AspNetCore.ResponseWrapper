@@ -2,7 +2,7 @@ namespace FS.AspNetCore.ResponseWrapper.Exceptions;
 
 /// <summary>
 /// Represents errors that occur when business logic rules are violated during application execution.
-/// This exception is automatically handled by the GlobalExceptionHandlingMiddleware and results
+/// This exception is automatically handled by the ResponseWrapper exception handler and results
 /// in a structured HTTP 400 Bad Request response with customizable error messaging and code identification.
 /// </summary>
 /// <remarks>

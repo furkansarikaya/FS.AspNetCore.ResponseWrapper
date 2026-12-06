@@ -13,9 +13,12 @@ internal static class RequestFilter
     /// A request is excluded when its path is under an excluded prefix (whole segments, case-insensitive)
     /// or its endpoint carries <see cref="SkipApiResponseWrapperAttribute"/>.
     /// </summary>
-    public static bool IsExcluded(HttpContext httpContext, ResponseWrapperOptions options)
+    public static bool IsExcluded(HttpContext httpContext, ResponseWrapperOptions options) =>
+        IsExcluded(httpContext.Request.Path, httpContext.GetEndpoint(), options);
+
+    /// <summary>Same rules for an explicit path and endpoint (the exception handler sees the cleared originals).</summary>
+    public static bool IsExcluded(PathString path, Endpoint? endpoint, ResponseWrapperOptions options)
     {
-        var path = httpContext.Request.Path;
         foreach (var excluded in options.ExcludedPaths)
         {
             if (path.StartsWithSegments(excluded, StringComparison.OrdinalIgnoreCase))
@@ -24,6 +27,6 @@ internal static class RequestFilter
             }
         }
 
-        return httpContext.GetEndpoint()?.Metadata.GetMetadata<SkipApiResponseWrapperAttribute>() is not null;
+        return endpoint?.Metadata.GetMetadata<SkipApiResponseWrapperAttribute>() is not null;
     }
 }

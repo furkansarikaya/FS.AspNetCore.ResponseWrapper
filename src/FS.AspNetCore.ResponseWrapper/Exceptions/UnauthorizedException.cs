@@ -2,7 +2,7 @@ namespace FS.AspNetCore.ResponseWrapper.Exceptions;
 
 /// <summary>
 /// Represents errors that occur when authentication is required but not provided or when authentication credentials are invalid.
-/// This exception is automatically handled by the GlobalExceptionHandlingMiddleware and results
+/// This exception is automatically handled by the ResponseWrapper exception handler and results
 /// in a structured HTTP 401 Unauthorized response with authentication-specific error codes.
 /// </summary>
 /// <remarks>

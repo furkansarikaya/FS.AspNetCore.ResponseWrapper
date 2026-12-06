@@ -1,0 +1,532 @@
+using System.Net;
+using System.Text.Json;
+using FS.AspNetCore.ResponseWrapper.IntegrationTests.Infrastructure;
+using FS.AspNetCore.ResponseWrapper.Models;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace FS.AspNetCore.ResponseWrapper.IntegrationTests;
+
+/// <summary>
+/// Error path for 11.0: one exception→status registry, IExceptionHandler, Result&lt;T&gt;, ≥400 MVC results
+/// as error envelopes, and the optional ProblemDetails format.
+/// </summary>
+public sealed class ErrorPathTests
+{
+    private const string Base = "/api/error-paths";
+
+    // ----- [ApiController] model validation and ≥400 MVC results -----
+
+    [Fact]
+    public async Task ModelValidation_InvalidBody_ReturnsErrorEnvelopeWithFieldErrors()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.PostJsonAsync($"{Base}/sign-up", """{"email":null,"age":0}""");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var json = response.Json;
+        json.GetProperty("success").GetBoolean().ShouldBeFalse();
+        json.GetProperty("statusCode").GetString().ShouldBe("VALIDATION_ERROR");
+        var fields = json.GetProperty("validationErrors");
+        fields.GetProperty("Email").GetArrayLength().ShouldBe(1);
+        fields.GetProperty("Age").GetArrayLength().ShouldBe(1);
+        json.GetProperty("errors").GetArrayLength().ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ModelValidation_InvalidBody_HasNoProblemDetailsFields()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.PostJsonAsync($"{Base}/sign-up", """{"email":null,"age":0}""");
+
+        response.Has("title").ShouldBeFalse();
+        response.Has("type").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task NotFoundWithMessage_ReturnsErrorEnvelopeWithThatMessage()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/not-found-message");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        var json = response.Json;
+        json.GetProperty("success").GetBoolean().ShouldBeFalse();
+        json.GetProperty("message").GetString().ShouldBe("User 5 missing");
+        json.GetProperty("errors")[0].GetString().ShouldBe("User 5 missing");
+        json.GetProperty("statusCode").GetString().ShouldBe("NOT_FOUND");
+    }
+
+    [Fact]
+    public async Task NotFoundWithoutBody_ReturnsErrorEnvelopeWithConfiguredMessage()
+    {
+        await using var app = await TestApp.StartAsync(configureErrors: e => e.NotFoundErrorMessage = "Kayıt yok");
+
+        var response = await app.GetAsync($"{Base}/not-found-empty");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        response.MediaType.ShouldBe("application/json");
+        var json = response.Json;
+        json.GetProperty("success").GetBoolean().ShouldBeFalse();
+        json.GetProperty("message").GetString().ShouldBe("Kayıt yok");
+        json.GetProperty("statusCode").GetString().ShouldBe("NOT_FOUND");
+    }
+
+    [Fact]
+    public async Task BadRequestWithObject_KeepsObjectAsData()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/bad-request-object");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var json = response.Json;
+        json.GetProperty("success").GetBoolean().ShouldBeFalse();
+        json.GetProperty("data").GetProperty("reason").GetString().ShouldBe("quota");
+        json.GetProperty("statusCode").GetString().ShouldBe("BAD_REQUEST");
+    }
+
+    [Fact]
+    public async Task ErrorResult_WrapErrorResponsesDisabled_IsNotWrapped()
+    {
+        await using var app = await TestApp.StartAsync(o => o.WrapErrorResponses = false);
+
+        var response = await app.GetAsync($"{Base}/not-found-message");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        response.Body.ShouldNotContain("success");
+        response.Body.ShouldContain("User 5 missing");
+    }
+
+    [Fact]
+    public async Task ErrorResult_ExcludedPath_IsNotWrapped()
+    {
+        await using var app = await TestApp.StartAsync(o => o.ExcludedPaths = [Base]);
+
+        var response = await app.GetAsync($"{Base}/not-found-message");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        response.Body.ShouldNotContain("success");
+    }
+
+    // ----- Exceptions through the registry -----
+
+    [Fact]
+    public async Task ValidationExceptionWithMessageOnly_KeepsMessageInErrors()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/validation-message");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var json = response.Json;
+        json.GetProperty("message").GetString().ShouldBe("Validation errors occurred");
+        json.GetProperty("errors")[0].GetString().ShouldBe("Email is required");
+        response.Has("validationErrors").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ValidationExceptionWithFields_ReturnsFieldErrorsAndFlatErrors()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/validation-fields");
+
+        var json = response.Json;
+        json.GetProperty("validationErrors").GetProperty("email")[0].GetString().ShouldBe("required");
+        json.GetProperty("validationErrors").GetProperty("age")[0].GetString().ShouldBe("too low");
+        json.GetProperty("errors").EnumerateArray().Select(e => e.GetString()).ShouldBe(["required", "too low"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task SystemUnauthorizedAccessException_Returns401WithoutLeakingPath()
+    {
+        await using var app = await TestApp.StartAsync(configureErrors: e => e.UnauthorizedAccessMessage = "Giriş gerekli");
+
+        var response = await app.GetAsync($"{Base}/system-unauthorized");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        response.Body.ShouldNotContain("secrets");
+        response.Body.ShouldNotContain("key.pem");
+        response.Json.GetProperty("message").GetString().ShouldBe("Giriş gerekli");
+        response.Json.GetProperty("statusCode").GetString().ShouldBe("UNAUTHORIZED");
+    }
+
+    [Fact]
+    public async Task ApplicationException_Returns500WithoutLeakingMessage()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/application-exception");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        response.Body.ShouldNotContain("10.0.0.5");
+        response.Json.GetProperty("message").GetString().ShouldBe("Application error occurred");
+        response.Json.GetProperty("statusCode").GetString().ShouldBe("APPLICATION_ERROR");
+    }
+
+    [Fact]
+    public async Task ApplicationExceptionBaseSubclassWithoutMapping_Returns500WithCodeAndNoMessage()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/payment-failed");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        response.Body.ShouldNotContain("gateway internals");
+        response.Json.GetProperty("statusCode").GetString().ShouldBe("PAYMENT_FAILED");
+        response.Json.GetProperty("message").GetString().ShouldBe("An unexpected error occurred");
+    }
+
+    [Fact]
+    public async Task UnmappedUserException_Returns500WithoutLeakingMessage()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/payment-declined");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        response.Body.ShouldNotContain("Card declined");
+        response.Json.GetProperty("statusCode").GetString().ShouldBe("INTERNAL_ERROR");
+    }
+
+    [Fact]
+    public async Task MapException_UserTypeWithExposedMessage_UsesMappedStatusCodeAndMessage()
+    {
+        await using var app = await TestApp.StartAsync(o =>
+            o.MapException<PaymentDeclinedException>(402, "PAYMENT_DECLINED", exposeMessage: true));
+
+        var response = await app.GetAsync($"{Base}/payment-declined");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.PaymentRequired);
+        response.Json.GetProperty("statusCode").GetString().ShouldBe("PAYMENT_DECLINED");
+        response.Json.GetProperty("message").GetString().ShouldBe("Card declined");
+        response.Json.GetProperty("errors")[0].GetString().ShouldBe("Card declined");
+    }
+
+    [Fact]
+    public async Task MapException_MessageFactory_UsesFactoryMessage()
+    {
+        await using var app = await TestApp.StartAsync(o =>
+            o.MapException<PaymentDeclinedException>(402, message: ex => $"Payment declined ({ex.GetType().Name})"));
+
+        var response = await app.GetAsync($"{Base}/payment-declined");
+
+        response.Json.GetProperty("message").GetString().ShouldBe("Payment declined (PaymentDeclinedException)");
+        response.Body.ShouldNotContain("Card declined");
+    }
+
+    [Fact]
+    public async Task MapException_WithoutMessageOrExpose_UsesGenericMessage()
+    {
+        await using var app = await TestApp.StartAsync(o => o.MapException<PaymentDeclinedException>(402));
+
+        var response = await app.GetAsync($"{Base}/payment-declined");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.PaymentRequired);
+        response.Body.ShouldNotContain("Card declined");
+        response.Json.GetProperty("message").GetString().ShouldBe("Payment Required");
+        response.Json.GetProperty("statusCode").GetString().ShouldBe("HTTP_402");
+    }
+
+    [Fact]
+    public async Task MapException_BaseTypeMapped_AppliesToDerivedException()
+    {
+        await using var app = await TestApp.StartAsync(o => o.MapException<DomainException>(422, "DOMAIN_ERROR"));
+
+        var response = await app.GetAsync($"{Base}/order-locked");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        response.Json.GetProperty("statusCode").GetString().ShouldBe("DOMAIN_ERROR");
+    }
+
+    [Fact]
+    public async Task MapException_BaseAndDerivedMapped_MostDerivedWinsRegardlessOfOrder()
+    {
+        await using var app = await TestApp.StartAsync(o => o
+            .MapException<OrderLockedException>(409, "ORDER_LOCKED")
+            .MapException<DomainException>(422, "DOMAIN_ERROR"));
+
+        var response = await app.GetAsync($"{Base}/order-locked");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        response.Json.GetProperty("statusCode").GetString().ShouldBe("ORDER_LOCKED");
+    }
+
+    [Fact]
+    public async Task MapException_ApplicationExceptionBaseCode_WinsOverMappingCode()
+    {
+        await using var app = await TestApp.StartAsync(o => o.MapException<PaymentFailedException>(502, "GATEWAY"));
+
+        var response = await app.GetAsync($"{Base}/payment-failed");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadGateway);
+        response.Json.GetProperty("statusCode").GetString().ShouldBe("PAYMENT_FAILED");
+    }
+
+    [Fact]
+    public async Task ExposeMessageInExceptionData_Returns400WithMessage()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/expose-message");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        response.Json.GetProperty("message").GetString().ShouldBe("Order already shipped");
+    }
+
+    [Fact]
+    public async Task TimeoutException_UsesConfiguredTimeoutMessage()
+    {
+        await using var app = await TestApp.StartAsync(configureErrors: e => e.TimeoutErrorMessage = "Zaman aşımı");
+
+        var response = await app.GetAsync($"{Base}/timeout");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.RequestTimeout);
+        response.Json.GetProperty("message").GetString().ShouldBe("Zaman aşımı");
+        response.Json.GetProperty("errors")[0].GetString().ShouldBe("upstream");
+    }
+
+    [Fact]
+    public async Task ExceptionHandler_ErrorResponse_KeepsCorrelationIdHeader()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/timeout", r => r.Headers.Add("X-Correlation-ID", "corr-err"));
+
+        response.Headers.GetValues("X-Correlation-ID").ShouldBe(["corr-err"]);
+        response.Json.GetProperty("metadata").GetProperty("correlationId").GetString().ShouldBe("corr-err");
+    }
+
+    [Fact]
+    public async Task ExceptionAfterResponseStarted_AbortsResponseWithOriginalException()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var exception = await Should.ThrowAsync<HttpRequestException>(() => app.GetAsync($"{Base}/started"));
+
+        var original = exception.GetBaseException().ShouldBeOfType<InvalidOperationException>();
+        original.Message.ShouldBe("after start");
+    }
+
+    // ----- Result<T> / Result -----
+
+    [Fact]
+    public async Task ResultSuccess_ReturnsEnvelopeWithValueAsData()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/result/ok");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var json = response.Json;
+        json.GetProperty("success").GetBoolean().ShouldBeTrue();
+        json.GetProperty("data").GetProperty("id").GetInt32().ShouldBe(1);
+        json.GetProperty("data").GetProperty("name").GetString().ShouldBe("Ada");
+        json.GetProperty("data").TryGetProperty("isSuccess", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ResultWithEnvelopeFields_SetsMessageStatusCodeAndMetadata()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/result/ok-with-envelope");
+
+        var json = response.Json;
+        json.GetProperty("message").GetString().ShouldBe("Loaded");
+        json.GetProperty("statusCode").GetString().ShouldBe("USER_LOADED");
+        json.GetProperty("metadata").GetProperty("additional").GetProperty("cache").GetString().ShouldBe("miss");
+    }
+
+    [Fact]
+    public async Task ResultWithHttpStatus201_ReturnsCreated()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/result/created");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        response.Json.GetProperty("data").GetProperty("id").GetInt32().ShouldBe(9);
+    }
+
+    [Fact]
+    public async Task ResultNotFound_ReturnsErrorEnvelopeWithErrorMessageAndCode()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/result/not-found");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        var json = response.Json;
+        json.GetProperty("success").GetBoolean().ShouldBeFalse();
+        json.GetProperty("message").GetString().ShouldBe("User 7 was not found");
+        json.GetProperty("statusCode").GetString().ShouldBe("USER_NOT_FOUND");
+        json.GetProperty("errors")[0].GetString().ShouldBe("User 7 was not found");
+    }
+
+    [Fact]
+    public async Task ResultValidation_ReturnsFieldErrorsWithConfiguredMessage()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/result/validation");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var json = response.Json;
+        json.GetProperty("message").GetString().ShouldBe("Validation errors occurred");
+        json.GetProperty("statusCode").GetString().ShouldBe("VALIDATION_ERROR");
+        json.GetProperty("validationErrors").GetProperty("email")[0].GetString().ShouldBe("invalid");
+    }
+
+    [Fact]
+    public async Task ResultWithoutValue_ReturnsEnvelopeWithNullData()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/result/no-value");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var json = response.Json;
+        json.GetProperty("success").GetBoolean().ShouldBeTrue();
+        json.GetProperty("data").ValueKind.ShouldBe(JsonValueKind.Null);
+        json.GetProperty("message").GetString().ShouldBe("Deleted");
+    }
+
+    [Fact]
+    public async Task ResultMessage_TakesPrecedenceOverResponseContext()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/result/overrides-context");
+
+        response.Json.GetProperty("message").GetString().ShouldBe("from result");
+        response.Json.GetProperty("statusCode").GetString().ShouldBe("CONTEXT");
+    }
+
+    [Fact]
+    public async Task ResultFailure_MapErrorType_UsesConfiguredHttpStatus()
+    {
+        await using var app = await TestApp.StartAsync(o => o.MapErrorType(Errors.ErrorType.Validation, 422));
+
+        var response = await app.GetAsync($"{Base}/result/validation");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+    }
+
+    [Fact]
+    public async Task ResultSuccess_WrapSuccessResponsesDisabled_ReturnsRawValue()
+    {
+        await using var app = await TestApp.StartAsync(o => o.WrapSuccessResponses = false);
+
+        var response = await app.GetAsync($"{Base}/result/created");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        response.Has("success").ShouldBeFalse();
+        response.Json.GetProperty("id").GetInt32().ShouldBe(9);
+    }
+
+    // ----- ProblemDetails format -----
+
+    [Fact]
+    public async Task ProblemDetailsFormat_Exception_WritesRfc9457WithExtensions()
+    {
+        await using var app = await StartProblemDetailsAppAsync();
+
+        var response = await app.GetAsync($"{Base}/timeout", r => r.Headers.Add("X-Correlation-ID", "corr-pd"));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.RequestTimeout);
+        response.MediaType.ShouldBe("application/problem+json");
+        var json = response.Json;
+        json.GetProperty("status").GetInt32().ShouldBe(408);
+        json.GetProperty("title").GetString().ShouldBe("The request timed out. Please try again later.");
+        json.GetProperty("code").GetString().ShouldBe("TIMEOUT");
+        json.GetProperty("requestId").GetString().ShouldNotBeNullOrWhiteSpace();
+        json.GetProperty("correlationId").GetString().ShouldBe("corr-pd");
+        json.GetProperty("errors")[0].GetString().ShouldBe("upstream");
+        response.Has("success").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ProblemDetailsFormat_ValidationException_WritesFieldErrors()
+    {
+        await using var app = await StartProblemDetailsAppAsync();
+
+        var response = await app.GetAsync($"{Base}/validation-fields");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        response.MediaType.ShouldBe("application/problem+json");
+        response.Json.GetProperty("errors").GetProperty("email")[0].GetString().ShouldBe("required");
+        response.Json.GetProperty("code").GetString().ShouldBe("VALIDATION_ERROR");
+    }
+
+    [Fact]
+    public async Task ProblemDetailsFormat_ResultFailure_WritesProblemDetails()
+    {
+        await using var app = await StartProblemDetailsAppAsync();
+
+        var response = await app.GetAsync($"{Base}/result/not-found");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        response.MediaType.ShouldBe("application/problem+json");
+        response.Json.GetProperty("title").GetString().ShouldBe("User 7 was not found");
+        response.Json.GetProperty("code").GetString().ShouldBe("USER_NOT_FOUND");
+    }
+
+    [Fact]
+    public async Task ProblemDetailsFormat_ModelValidation_WritesFieldErrors()
+    {
+        await using var app = await StartProblemDetailsAppAsync();
+
+        var response = await app.PostJsonAsync($"{Base}/sign-up", """{"email":null,"age":0}""");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        response.MediaType.ShouldBe("application/problem+json");
+        response.Json.GetProperty("errors").TryGetProperty("Email", out _).ShouldBeTrue();
+        response.Json.GetProperty("code").GetString().ShouldBe("VALIDATION_ERROR");
+    }
+
+    [Fact]
+    public async Task ProblemDetailsFormat_CustomizedProblemDetailsService_AppliesCustomization()
+    {
+        await using var app = await TestApp.StartAsync(
+            o => o.ErrorFormat = ErrorResponseFormat.ProblemDetails,
+            configureServices: s => s.AddProblemDetails(pd => pd.CustomizeProblemDetails = c => c.ProblemDetails.Extensions["node"] = "eu-1"));
+
+        var response = await app.GetAsync($"{Base}/timeout");
+
+        response.Json.GetProperty("node").GetString().ShouldBe("eu-1");
+        response.Json.GetProperty("code").GetString().ShouldBe("TIMEOUT");
+    }
+
+    [Fact]
+    public async Task ProblemDetailsFormat_ClientAcceptsOnlyHtml_StillWritesProblemDetails()
+    {
+        await using var app = await TestApp.StartAsync(o => o.ErrorFormat = ErrorResponseFormat.ProblemDetails);
+
+        var response = await app.GetAsync($"{Base}/timeout", r => r.Headers.Add("Accept", "text/html"));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.RequestTimeout);
+        response.MediaType.ShouldBe("application/problem+json");
+        response.Json.GetProperty("code").GetString().ShouldBe("TIMEOUT");
+    }
+
+    // ----- Obsolete middleware -----
+
+    [Fact]
+    public async Task LegacyMiddleware_Exception_StillWritesErrorEnvelope()
+    {
+        await using var app = await TestApp.StartAsync(errorPipeline: ErrorPipeline.LegacyMiddleware);
+
+        var response = await app.GetAsync($"{Base}/validation-fields");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        response.Json.GetProperty("success").GetBoolean().ShouldBeFalse();
+        response.Json.GetProperty("validationErrors").GetProperty("email")[0].GetString().ShouldBe("required");
+    }
+
+    private static Task<TestApp> StartProblemDetailsAppAsync() =>
+        TestApp.StartAsync(o => o.ErrorFormat = ErrorResponseFormat.ProblemDetails);
+}

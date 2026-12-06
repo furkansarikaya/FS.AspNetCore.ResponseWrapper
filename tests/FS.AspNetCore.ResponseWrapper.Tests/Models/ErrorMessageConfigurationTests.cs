@@ -16,6 +16,10 @@ public sealed class ErrorMessageConfigurationTests
         config.GetBusinessRuleViolationMessage().ShouldBe("Business rule violation");
         config.GetApplicationErrorMessage().ShouldBe("Application error occurred");
         config.GetUnexpectedErrorMessage().ShouldBe("An unexpected error occurred");
+        config.GetTimeoutErrorMessage().ShouldBe("The request timed out. Please try again later.");
+        config.GetConflictErrorMessage().ShouldBe("The request conflicts with the current state of the resource");
+        config.GetTooManyRequestsErrorMessage().ShouldBe("Too many requests. Please slow down and try again later.");
+        config.GetServiceUnavailableErrorMessage().ShouldBe("Service temporarily unavailable. Please try again later.");
     }
 
     [Fact]

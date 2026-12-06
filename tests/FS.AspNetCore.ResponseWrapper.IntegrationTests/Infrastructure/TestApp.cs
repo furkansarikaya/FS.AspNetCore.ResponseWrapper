@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text;
 using FS.AspNetCore.ResponseWrapper.Middlewares;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Builder;
@@ -9,6 +10,19 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace FS.AspNetCore.ResponseWrapper.IntegrationTests.Infrastructure;
+
+/// <summary>How the test host turns exceptions into responses.</summary>
+public enum ErrorPipeline
+{
+    /// <summary><c>app.UseExceptionHandler()</c> with the handler registered by <c>AddResponseWrapper</c>.</summary>
+    ExceptionHandler,
+
+    /// <summary>The obsolete <see cref="GlobalExceptionHandlingMiddleware"/>.</summary>
+    LegacyMiddleware,
+
+    /// <summary>No exception handling: exceptions reach the test server.</summary>
+    None,
+}
 
 /// <summary>
 /// In-memory ASP.NET Core host wired with ResponseWrapper, used to assert on the exact JSON a client receives.
@@ -31,7 +45,7 @@ public sealed class TestApp : IAsyncDisposable
         Action<ResponseWrapperOptions>? configureOptions = null,
         Action<ErrorMessageConfiguration>? configureErrors = null,
         Action<IServiceCollection>? configureServices = null,
-        bool useExceptionMiddleware = true)
+        ErrorPipeline errorPipeline = ErrorPipeline.ExceptionHandler)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -49,9 +63,16 @@ public sealed class TestApp : IAsyncDisposable
 
         var app = builder.Build();
 
-        if (useExceptionMiddleware)
+        switch (errorPipeline)
         {
-            app.UseMiddleware<GlobalExceptionHandlingMiddleware>();
+            case ErrorPipeline.ExceptionHandler:
+                app.UseExceptionHandler();
+                break;
+            case ErrorPipeline.LegacyMiddleware:
+#pragma warning disable CS0618 // The obsolete middleware is exercised on purpose.
+                app.UseMiddleware<GlobalExceptionHandlingMiddleware>();
+#pragma warning restore CS0618
+                break;
         }
 
         app.MapControllers();
@@ -70,6 +91,13 @@ public sealed class TestApp : IAsyncDisposable
     public async Task<TestResponse> PostAsync(string url)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, url);
+        return await SendAsync(request);
+    }
+
+    public async Task<TestResponse> PostJsonAsync(string url, string json)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url);
+        request.Content = new StringContent(json, Encoding.UTF8, "application/json");
         return await SendAsync(request);
     }
 

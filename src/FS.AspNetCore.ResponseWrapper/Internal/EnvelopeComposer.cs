@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using FS.AspNetCore.ResponseWrapper.Context;
+using FS.AspNetCore.ResponseWrapper.Errors;
 using FS.AspNetCore.ResponseWrapper.Extensibility;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
@@ -33,13 +34,27 @@ internal sealed class EnvelopeComposer(
     /// <summary>Whether <paramref name="value"/> is already an <see cref="ApiResponse{T}"/>.</summary>
     public bool IsEnvelope(object value) => GetPlan(value.GetType()).IsEnvelope;
 
-    public async Task<object> ComposeSuccessAsync(object value, HttpContext httpContext)
+    /// <summary>
+    /// Composes a success envelope. Field precedence: <paramref name="overrides"/> (Result.With*) →
+    /// <see cref="IResponseContext"/> → <c>IHas*</c> on the root value.
+    /// </summary>
+    /// <param name="value">The data; <c>null</c> for a <c>Result</c> without value.</param>
+    /// <param name="httpContext">The current request.</param>
+    /// <param name="overrides">Envelope fields set on a <c>Result</c>.</param>
+    /// <param name="declaredType">Data type used when <paramref name="value"/> is <c>null</c>.</param>
+    public async Task<object> ComposeSuccessAsync(
+        object? value,
+        HttpContext httpContext,
+        EnvelopeOverrides? overrides = null,
+        Type? declaredType = null)
     {
         var responseContext = httpContext.RequestServices.GetService<IResponseContext>();
-        var data = ApplyTransformers(value, httpContext);
+        var data = value is null ? null : ApplyTransformers(value, httpContext);
 
         PaginationMetadata? pagination = null;
-        if (_options.EnablePaginationMetadata && paginationResolver.TryResolve(data, out var pageData, out var pageMetadata))
+        if (data is not null
+            && _options.EnablePaginationMetadata
+            && paginationResolver.TryResolve(data, out var pageData, out var pageMetadata))
         {
             data = pageData;
             pagination = pageMetadata;
@@ -48,22 +63,52 @@ internal sealed class EnvelopeComposer(
         var parts = new EnvelopeParts(
             Data: data,
             Success: true,
-            Message: responseContext?.Message ?? (value as IHasMessage)?.Message,
-            StatusCode: responseContext?.StatusCode ?? (value as IHasStatusCode)?.StatusCode,
+            Message: overrides?.Message ?? responseContext?.Message ?? (value as IHasMessage)?.Message,
+            StatusCode: overrides?.StatusCode ?? responseContext?.StatusCode ?? (value as IHasStatusCode)?.StatusCode,
             Errors: null,
+            ValidationErrors: null,
             Metadata: await metadataBuilder.BuildAsync(
                 httpContext,
                 (value as IHasMetadata)?.Metadata,
                 responseContext,
+                overrides?.Metadata,
                 responseContext?.Pagination ?? pagination));
 
-        var plan = GetPlan(data.GetType());
+        var plan = GetPlan(data?.GetType() ?? declaredType ?? typeof(object));
         var envelope = plan.Create(parts);
         await plan.Enrich(envelope, Enrichers, httpContext, logger);
 
         (responseContext as ResponseContext)?.Complete();
         Log.Wrapped(logger, parts.Metadata.RequestId ?? string.Empty, plan.DataTypeName);
         return envelope;
+    }
+
+    /// <summary>
+    /// Composes an error envelope (<c>success: false</c>). Message and code come from <paramref name="error"/>
+    /// unless <paramref name="overrides"/> sets them; <see cref="IResponseContext"/> describes the success outcome
+    /// and is not applied. Enrichers and transformers do not run on errors.
+    /// </summary>
+    /// <param name="error">The error to write.</param>
+    /// <param name="httpContext">The current request.</param>
+    /// <param name="overrides">Envelope fields set on a failed <c>Result</c>.</param>
+    /// <param name="data">Body of an MVC error result that is neither a message nor ProblemDetails; kept as <c>data</c>.</param>
+    public async Task<object> ComposeErrorAsync(
+        ErrorDescriptor error,
+        HttpContext httpContext,
+        EnvelopeOverrides? overrides = null,
+        object? data = null)
+    {
+        var parts = new EnvelopeParts(
+            Data: data,
+            Success: false,
+            Message: overrides?.Message ?? error.Message,
+            StatusCode: overrides?.StatusCode ?? error.Code,
+            Errors: [.. error.Errors],
+            ValidationErrors: error.ValidationErrors,
+            Metadata: await metadataBuilder.BuildAsync(httpContext, null, null, overrides?.Metadata, null));
+
+        (httpContext.RequestServices.GetService<IResponseContext>() as ResponseContext)?.Complete();
+        return GetPlan(data?.GetType() ?? typeof(object)).Create(parts);
     }
 
     private object ApplyTransformers(object data, HttpContext httpContext)
@@ -95,6 +140,7 @@ internal sealed class EnvelopeComposer(
             Message = parts.Message,
             StatusCode = parts.StatusCode,
             Errors = parts.Errors,
+            ValidationErrors = parts.ValidationErrors,
             Metadata = parts.Metadata,
         },
         Enrich: static (envelope, enrichers, httpContext, logger) =>
@@ -125,6 +171,7 @@ internal sealed class EnvelopeComposer(
         string? Message,
         string? StatusCode,
         List<string>? Errors,
+        IReadOnlyDictionary<string, string[]>? ValidationErrors,
         ResponseMetadata Metadata);
 
     private sealed record TypePlan(

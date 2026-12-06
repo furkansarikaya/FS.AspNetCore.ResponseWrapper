@@ -171,6 +171,13 @@ public class ApiResponse<T>
     public List<string>? Errors { get; set; }
 
     /// <summary>
+    /// Field-level errors (field name → messages) of a validation failure, written as <c>validationErrors</c>.
+    /// Omitted when <c>null</c>. <see cref="Errors"/> carries the same messages as a flat list.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, string[]>? ValidationErrors { get; set; }
+
+    /// <summary>
     /// Gets or sets comprehensive metadata about the request and response processing.
     /// This metadata includes timing information, correlation IDs, pagination details,
     /// and other diagnostic information that supports monitoring, debugging, and analytics.

@@ -2,7 +2,7 @@ namespace FS.AspNetCore.ResponseWrapper.Exceptions;
 
 /// <summary>
 /// Represents errors that occur when a request conflicts with the current state of the target resource.
-/// This exception is automatically handled by the GlobalExceptionHandlingMiddleware and results
+/// This exception is automatically handled by the ResponseWrapper exception handler and results
 /// in a structured HTTP 409 Conflict response, typically used for resource state conflicts or duplicate resource creation attempts.
 /// </summary>
 /// <remarks>

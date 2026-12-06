@@ -1,3 +1,5 @@
+using FS.AspNetCore.ResponseWrapper.Errors;
+using FS.AspNetCore.ResponseWrapper.Exceptions;
 using FS.AspNetCore.ResponseWrapper.Extensibility;
 
 namespace FS.AspNetCore.ResponseWrapper.Models;
@@ -10,6 +12,26 @@ namespace FS.AspNetCore.ResponseWrapper.Models;
 public class ResponseWrapperOptions
 {
     private readonly Dictionary<Type, PaginationMapping> _paginationMappings = [];
+    private readonly Dictionary<Type, ExceptionMapping> _exceptionMappings = [];
+    private readonly Dictionary<ErrorType, ErrorTypeMapping> _errorTypeMappings = new()
+    {
+        [ErrorType.Failure] = new(500, "INTERNAL_ERROR"),
+        [ErrorType.Validation] = new(400, "VALIDATION_ERROR"),
+        [ErrorType.BadRequest] = new(400, "BAD_REQUEST"),
+        [ErrorType.NotFound] = new(404, "NOT_FOUND"),
+        [ErrorType.Conflict] = new(409, "CONFLICT"),
+        [ErrorType.Unauthorized] = new(401, "UNAUTHORIZED"),
+        [ErrorType.Forbidden] = new(403, "FORBIDDEN"),
+        [ErrorType.TooManyRequests] = new(429, "TOO_MANY_REQUESTS"),
+        [ErrorType.Timeout] = new(408, "TIMEOUT"),
+        [ErrorType.Unavailable] = new(503, "SERVICE_UNAVAILABLE"),
+    };
+
+    /// <summary>
+    /// Creates options with the built-in exception mappings registered (ResponseWrapper's own exceptions and
+    /// common system exceptions). Override any of them with <see cref="MapException{TException}"/>.
+    /// </summary>
+    public ResponseWrapperOptions() => RegisterBuiltInExceptions();
 
     /// <summary>Adds <c>metadata.executionTimeMs</c>. Default: <c>true</c>.</summary>
     public bool EnableExecutionTimeTracking { get; set; } = true;
@@ -40,6 +62,12 @@ public class ResponseWrapperOptions
 
     /// <summary>Wraps error responses (exceptions and 4xx/5xx results). Default: <c>true</c>.</summary>
     public bool WrapErrorResponses { get; set; } = true;
+
+    /// <summary>
+    /// Shape of error responses: the <see cref="ApiResponse{T}"/> envelope (default) or RFC 9457 ProblemDetails
+    /// written through <c>IProblemDetailsService</c> (register it with <c>services.AddProblemDetails()</c> to customize).
+    /// </summary>
+    public ErrorResponseFormat ErrorFormat { get; set; } = ErrorResponseFormat.Envelope;
 
     /// <summary>
     /// Wraps MVC results only for controllers marked with <c>[ApiController]</c> (class or assembly level).
@@ -102,6 +130,119 @@ public class ResponseWrapperOptions
             source => pagination((TSource)source));
         return this;
     }
+
+    internal IReadOnlyDictionary<Type, ExceptionMapping> ExceptionMappings => _exceptionMappings;
+
+    internal IReadOnlyDictionary<ErrorType, ErrorTypeMapping> ErrorTypeMappings => _errorTypeMappings;
+
+    /// <summary>
+    /// Maps <typeparamref name="TException"/> (and exceptions derived from it) to an HTTP status. The same
+    /// registry serves the exception handler and <c>Result</c> failures. When several registered types match,
+    /// the most derived one wins; registering a type again replaces its mapping (built-ins included).
+    /// </summary>
+    /// <param name="httpStatus">HTTP status, 400–599.</param>
+    /// <param name="code">
+    /// Envelope <c>statusCode</c>. <see cref="ApplicationExceptionBase.Code"/> wins when set; <c>null</c> uses the
+    /// default code of the status (for example <c>NOT_FOUND</c>, or <c>HTTP_402</c>).
+    /// </param>
+    /// <param name="message">Client-facing message built from the exception.</param>
+    /// <param name="exposeMessage">
+    /// Shows <see cref="Exception.Message"/> to the client. Leave <c>false</c> for exceptions whose messages may carry
+    /// internal details; the configured message for the status is used then.
+    /// </param>
+    /// <param name="validationErrors">Field-level errors (field → messages) written as <c>validationErrors</c>.</param>
+    public ResponseWrapperOptions MapException<TException>(
+        int httpStatus,
+        string? code = null,
+        Func<TException, string>? message = null,
+        bool exposeMessage = false,
+        Func<TException, IReadOnlyDictionary<string, string[]>?>? validationErrors = null)
+        where TException : Exception
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(httpStatus, 400);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(httpStatus, 599);
+
+        _exceptionMappings[typeof(TException)] = new ExceptionMapping(
+            httpStatus,
+            code,
+            message is null ? null : (ex, _) => message((TException)ex),
+            exposeMessage,
+            DetailInErrors: false,
+            validationErrors is null ? null : ex => validationErrors((TException)ex));
+        return this;
+    }
+
+    /// <summary>Changes the HTTP status (and optionally the default code) of a <see cref="Result"/> error type.</summary>
+    /// <param name="type">The error type.</param>
+    /// <param name="httpStatus">HTTP status, 400–599.</param>
+    /// <param name="code">Default <c>statusCode</c> when the error has no code; <c>null</c> keeps the current one.</param>
+    public ResponseWrapperOptions MapErrorType(ErrorType type, int httpStatus, string? code = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(httpStatus, 400);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(httpStatus, 599);
+
+        _errorTypeMappings[type] = new ErrorTypeMapping(httpStatus, code ?? _errorTypeMappings[type].Code);
+        return this;
+    }
+
+    private void RegisterBuiltInExceptions()
+    {
+        // Domain exceptions: the configured message for the status, the exception message as the error detail.
+        Detail<ValidationException>(400, "VALIDATION_ERROR",
+            (_, m) => m.GetValidationErrorMessage(),
+            ex => ((ValidationException)ex).Errors);
+        Detail<NotFoundException>(404, "NOT_FOUND");
+        Detail<ConflictException>(409, "CONFLICT");
+        Detail<UnauthorizedException>(401, "UNAUTHORIZED");
+        Detail<ForbiddenAccessException>(403, "FORBIDDEN");
+        Detail<BusinessException>(400, "BUSINESS_RULE_VIOLATION", (_, m) => m.GetBusinessRuleViolationMessage());
+        Detail<Exceptions.TimeoutException>(408, "TIMEOUT");
+        Detail<TooManyRequestsException>(429, "TOO_MANY_REQUESTS");
+        Detail<ServiceUnavailableException>(503, "SERVICE_UNAVAILABLE");
+
+        // Exceptions whose message is the client-facing message.
+        MapException<BadRequestException>(400, "BAD_REQUEST", exposeMessage: true);
+        _exceptionMappings[typeof(CustomHttpStatusException)] = new ExceptionMapping(
+            500, null, null, ExposeMessage: true, DetailInErrors: false, ValidationErrors: null,
+            StatusOf: ex => ((CustomHttpStatusException)ex).HttpStatusCode);
+
+        // System exceptions: messages may carry paths, hosts or SQL, so they are never shown.
+        MapException<UnauthorizedAccessException>(401, "UNAUTHORIZED");
+        MapException<ArgumentException>(500, "INVALID_ARGUMENT");
+        MapException<InvalidOperationException>(500, "INVALID_OPERATION");
+        MapException<NotSupportedException>(500, "NOT_SUPPORTED");
+        MapException<System.TimeoutException>(500, "TIMEOUT");
+        _exceptionMappings[typeof(ApplicationException)] = new ExceptionMapping(
+            500, "APPLICATION_ERROR", (_, m) => m.GetApplicationErrorMessage(), ExposeMessage: false, DetailInErrors: false, ValidationErrors: null);
+
+        void Detail<TException>(
+            int status,
+            string code,
+            Func<Exception, ErrorMessageConfiguration, string>? message = null,
+            Func<Exception, IReadOnlyDictionary<string, string[]>?>? validationErrors = null)
+            where TException : Exception =>
+            _exceptionMappings[typeof(TException)] =
+                new ExceptionMapping(status, code, message, ExposeMessage: false, DetailInErrors: true, validationErrors);
+    }
+
+    /// <summary>How an exception type becomes an error response.</summary>
+    /// <param name="HttpStatus">Status when <paramref name="StatusOf"/> is not set.</param>
+    /// <param name="Code">Default code; the exception's own code wins.</param>
+    /// <param name="Message">Message factory; <c>null</c> uses the configured message for the status.</param>
+    /// <param name="ExposeMessage">The exception message is the message and the error entry.</param>
+    /// <param name="DetailInErrors">The exception message is the error entry; the message stays generic.</param>
+    /// <param name="ValidationErrors">Field-level errors of the exception.</param>
+    /// <param name="StatusOf">Status taken from the exception itself.</param>
+    internal sealed record ExceptionMapping(
+        int HttpStatus,
+        string? Code,
+        Func<Exception, ErrorMessageConfiguration, string>? Message,
+        bool ExposeMessage,
+        bool DetailInErrors,
+        Func<Exception, IReadOnlyDictionary<string, string[]>?>? ValidationErrors,
+        Func<Exception, int>? StatusOf = null);
+
+    internal sealed record ErrorTypeMapping(int HttpStatus, string Code);
 
     internal sealed record PaginationMapping(
         Type ItemType,

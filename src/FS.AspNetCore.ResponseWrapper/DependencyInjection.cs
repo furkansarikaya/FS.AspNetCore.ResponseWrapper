@@ -6,6 +6,7 @@ using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace FS.AspNetCore.ResponseWrapper;
@@ -17,7 +18,7 @@ public static class DependencyInjection
 {
     /// <summary>
     /// Adds ResponseWrapper: the MVC envelope filter, per-request <see cref="IResponseContext"/>, metadata
-    /// building and the exception handling middleware. Safe to call more than once; later calls only add
+    /// building and the exception handler (activate it with <c>app.UseExceptionHandler()</c>). Safe to call more than once; later calls only add
     /// configuration. Options can also be configured with <c>services.Configure&lt;ResponseWrapperOptions&gt;</c>.
     /// </summary>
     /// <param name="services">The service collection.</param>
@@ -59,14 +60,26 @@ public static class DependencyInjection
         services.TryAddSingleton<ResponseMetadataBuilder>();
         services.TryAddSingleton<PaginationResolver>();
         services.TryAddSingleton<EnvelopeComposer>();
+        services.TryAddSingleton<ErrorRegistry>();
+        services.TryAddSingleton<ErrorResponseWriter>();
         services.TryAddSingleton<ApiResponseWrapperFilter>();
-        services.TryAddSingleton(sp => new GlobalExceptionHandlingMiddleware(
-            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GlobalExceptionHandlingMiddleware>>(),
-            sp.GetRequiredService<IOptions<ResponseWrapperOptions>>(),
-            sp.GetRequiredService<ErrorMessageConfiguration>(),
-            sp.GetRequiredService<ResponseMetadataBuilder>()));
+        services.AddExceptionHandler<ResponseWrapperExceptionHandler>();
 
-        services.Configure<MvcOptions>(mvc => mvc.Filters.AddService<ApiResponseWrapperFilter>());
+        // app.UseExceptionHandler() without options requires IProblemDetailsService; it also writes the response
+        // when the ResponseWrapper handler declines (error wrapping disabled, excluded path) and backs the
+        // ProblemDetails error format.
+        services.AddProblemDetails();
+#pragma warning disable CS0618 // The obsolete middleware stays resolvable until it is removed.
+        services.TryAddSingleton(sp => new GlobalExceptionHandlingMiddleware(
+            sp.GetRequiredService<IOptions<ResponseWrapperOptions>>(),
+            sp.GetRequiredService<ResponseMetadataBuilder>(),
+            sp.GetRequiredService<ErrorResponseWriter>(),
+            sp.GetRequiredService<ILogger<GlobalExceptionHandlingMiddleware>>()));
+#pragma warning restore CS0618
+
+        // Runs before [ApiController]'s client-error filter (order -2000), so body-less results such as NotFound()
+        // get the configured message instead of a generic ProblemDetails title.
+        services.Configure<MvcOptions>(mvc => mvc.Filters.AddService<ApiResponseWrapperFilter>(ApiResponseWrapperFilter.FilterOrder));
 
         return services;
     }

@@ -1,4 +1,6 @@
 using FS.AspNetCore.ResponseWrapper.Filters;
+using FS.AspNetCore.ResponseWrapper.Internal;
+using Microsoft.AspNetCore.Diagnostics;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -69,6 +71,18 @@ public sealed class DependencyInjectionTests
 
         using var provider = services.BuildServiceProvider();
         provider.GetRequiredService<ResponseWrapperOptions>().DefaultApiVersion.ShouldBe("2.0");
+    }
+
+    [Fact]
+    public void AddResponseWrapper_CalledTwice_RegistersExceptionHandlerOnce()
+    {
+        var services = new ServiceCollection().AddLogging();
+
+        services.AddResponseWrapper();
+        services.AddResponseWrapper();
+
+        using var provider = services.BuildServiceProvider();
+        provider.GetServices<IExceptionHandler>().OfType<ResponseWrapperExceptionHandler>().Count().ShouldBe(1);
     }
 
     [Theory]
