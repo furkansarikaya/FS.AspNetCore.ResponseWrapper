@@ -24,7 +24,7 @@ public static class ResponseWrapperOptionsExtensions
             400,
             "VALIDATION_ERROR",
             validationErrors: static exception => exception.Errors
-                .GroupBy(failure => failure.PropertyName, failure => failure.ErrorMessage, StringComparer.Ordinal)
+                .GroupBy(failure => failure.PropertyName ?? string.Empty, failure => failure.ErrorMessage, StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal));
     }
 }

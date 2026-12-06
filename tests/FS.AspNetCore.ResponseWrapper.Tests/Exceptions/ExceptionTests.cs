@@ -69,6 +69,14 @@ public sealed class ExceptionTests
     }
 
     [Fact]
+    public void ValidationException_FailureWithNullPropertyName_GroupsUnderEmptyKey()
+    {
+        var exception = new ValidationException([new KeyValuePair<string, string>(null!, "Account is locked")]);
+
+        exception.Errors[""].ShouldBe(["Account is locked"]);
+    }
+
+    [Fact]
     public void ValidationException_FromDictionary_KeepsErrorsAndCustomMessage()
     {
         var errors = new Dictionary<string, string[]> { ["Email"] = ["required"] };

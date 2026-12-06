@@ -163,6 +163,23 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
   masked ordinary numbers.
 - Extensions: the `Minimal` preset crashed, `serviceName` was ignored, and presets called `AddResponseWrapper`
   repeatedly.
+- Data whose declared type is polymorphic (`[JsonPolymorphic]` / `[JsonDerivedType]`) lost its `$type` discriminator in
+  the envelope: it was serialized as its runtime type. MVC actions, `Result<T>` and Minimal API typed results now keep
+  the declared type, as the unwrapped response does.
+- Exception error envelopes for MVC actions were serialized with the Minimal API `JsonOptions`, so an application with
+  `AddJsonOptions(...)` (for example PascalCase) got differently named success and error envelopes.
+- `ErrorFormat = ProblemDetails`: an application's `ProblemDetails` result lost its `type`, `instance` and extension
+  members; they are now kept next to ResponseWrapper's `code`, `requestId`, `correlationId` and `errors`.
+- Minimal APIs: `.WithResponseWrapper()` on both a group and its route re-described an already written error, so
+  `ValidationProblem` field errors and problem titles were replaced by the generic message in ProblemDetails mode.
+- The obsolete `GlobalExceptionHandlingMiddleware` sent headers the endpoint had set before throwing (`Cache-Control`,
+  `ETag`, ...) with the error response; it now clears the response first, as the exception handler does.
+- `ValidationException` built from failures (and `ToValidationException()` / `MapFluentValidation()`) threw
+  `ArgumentNullException` for a failure without a property name; such failures are grouped under `""`.
+- Caching: a cached JSON object that was not an envelope but had a root `metadata` object (an unwrapped endpoint) had
+  that object rewritten on hits; only objects with a root boolean `success` are refreshed.
+- Transformation: `Partial` and `Email` masking could keep half of a surrogate pair (emoji and other non-BMP
+  characters), which was written as `U+FFFD` and revealed part of the masked character; the whole character is masked.
 
 - OpenAPI: the Swashbuckle schema filter crashed because its options were not registered; registration overloads were
   ambiguous (CS0121) in Swashbuckle, NSwag and Scalar; NSwag wrapped non-API endpoints and added fake 400/401 responses;

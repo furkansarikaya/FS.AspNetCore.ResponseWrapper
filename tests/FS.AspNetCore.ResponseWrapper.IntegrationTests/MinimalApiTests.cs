@@ -42,6 +42,26 @@ public sealed class MinimalApiTests
     }
 
     [Fact]
+    public async Task WithResponseWrapper_TypedResultOfPolymorphicType_KeepsTypeDiscriminator()
+    {
+        await using var app = await StartAsync(api => api.MapGet("/shape", () => TypedResults.Ok<Shape>(new Circle(2))));
+
+        var response = await app.GetAsync($"{Api}/shape");
+
+        response.Json.GetProperty("data").GetRawText().ShouldBe("""{"$type":"circle","radius":2}""");
+    }
+
+    [Fact]
+    public async Task Result_PolymorphicValueType_KeepsTypeDiscriminator()
+    {
+        await using var app = await StartAsync(api => api.MapGet("/shape-result", () => Result<Shape>.Success(new Circle(2))));
+
+        var response = await app.GetAsync($"{Api}/shape-result");
+
+        response.Json.GetProperty("data").GetRawText().ShouldBe("""{"$type":"circle","radius":2}""");
+    }
+
+    [Fact]
     public async Task WithResponseWrapper_OnSingleRoute_WrapsThatRoute()
     {
         await using var app = await TestApp.StartAsync(endpoints: e => e.MapGet("/single", () => new UserDto(1, "Ada")).WithResponseWrapper());
@@ -1014,6 +1034,22 @@ public sealed class MinimalApiTests
         var response = await app.GetAsync($"{Api}/validation");
 
         response.MediaType.ShouldBe("application/problem+json");
+        response.Json.GetProperty("errors").GetProperty("email")[0].GetString().ShouldBe("required");
+        response.Json.GetProperty("code").GetString().ShouldBe("VALIDATION_ERROR");
+    }
+
+    [Fact]
+    public async Task ProblemDetailsFormat_WithResponseWrapperOnGroupAndRoute_KeepsFieldErrors()
+    {
+        await using var app = await StartAsync(
+            api => api.MapGet("/validation-twice", () =>
+                    TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["email"] = ["required"] }))
+                .WithResponseWrapper(),
+            ProblemDetailsFormat);
+
+        var response = await app.GetAsync($"{Api}/validation-twice");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         response.Json.GetProperty("errors").GetProperty("email")[0].GetString().ShouldBe("required");
         response.Json.GetProperty("code").GetString().ShouldBe("VALIDATION_ERROR");
     }

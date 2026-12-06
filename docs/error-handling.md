@@ -52,6 +52,9 @@ half-way); the handler logs a warning and leaves the exception to the framework.
 - `validationErrors` — field → messages, for validation failures only.
 - `metadata` — the same request metadata as success responses (no `pagination`; `IResponseContext` is not applied).
 
+The error envelope of an exception thrown by an MVC action is serialized with MVC's `JsonOptions`
+(`AddControllers().AddJsonOptions(...)`), like its success envelopes; other endpoints use the Minimal API `JsonOptions`.
+
 ## Built-in exceptions
 
 Namespace `FS.AspNetCore.ResponseWrapper.Exceptions`. All derive from `ApplicationExceptionBase`, which carries an
@@ -362,6 +365,10 @@ For validation errors, `errors` is the field dictionary, as in `HttpValidationPr
 
 An MVC error result whose body is an arbitrary object (`BadRequest(someObject)`) is left as the application wrote it in
 this mode, because ProblemDetails has no place for it.
+
+An error result whose body is the application's own `ProblemDetails` (`Problem(...)`, `ValidationProblem(...)`,
+`TypedResults.Problem(...)`) keeps its `type`, `instance` and extension members; `title`, `status`, `code`,
+`requestId`, `correlationId` and `errors` are ResponseWrapper's, as above.
 
 A `Result` failure maps its overrides onto the ProblemDetails: `WithMessage` sets `title`, `WithStatusCode` sets
 `code`, and each `WithMetadata` entry becomes a top-level extension member (`Result<UserDto>.Failure(Error.NotFound("User

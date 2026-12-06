@@ -24,6 +24,15 @@ public sealed class MaskingTests
         public string Mask(string value) => $"<{value}>";
     }
 
+    public sealed class Emoji
+    {
+        [Mask(MaskStrategy.Partial, KeepFirst = 1, KeepLast = 1)]
+        public string Name { get; set; } = "";
+
+        [Mask(MaskStrategy.Email)]
+        public string Email { get; set; } = "";
+    }
+
     public sealed class Counter
     {
         [Mask]
@@ -204,6 +213,16 @@ public sealed class MaskingTests
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Json.GetProperty("email").GetString().ShouldBe("a***@example.com");
+    }
+
+    [Fact]
+    public void Serialize_MaskBoundaryInsideSurrogatePair_MasksWholeCharacter()
+    {
+        var options = MvcOptions();
+
+        var json = JsonSerializer.Serialize(new Emoji { Name = "\U0001F600abc\U0001F600", Email = "\U0001F600x@example.com" }, options);
+
+        json.ShouldBe("""{"name":"*******","email":"***@example.com"}""");
     }
 
     private static JsonSerializerOptions MvcOptions(Action<IServiceCollection>? configure = null)

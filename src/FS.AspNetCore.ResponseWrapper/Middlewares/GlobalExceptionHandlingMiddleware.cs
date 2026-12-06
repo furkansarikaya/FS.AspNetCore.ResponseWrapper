@@ -60,6 +60,9 @@ public class GlobalExceptionHandlingMiddleware : IMiddleware
                 throw;
             }
 
+            // Headers the endpoint set before it threw (Cache-Control, ETag, Content-Length...) describe a response
+            // that is never sent; like the exception handler middleware, start the error response from scratch.
+            context.Response.Clear();
             await _writer.WriteExceptionAsync(context, exception, context.GetEndpoint());
         }
     }

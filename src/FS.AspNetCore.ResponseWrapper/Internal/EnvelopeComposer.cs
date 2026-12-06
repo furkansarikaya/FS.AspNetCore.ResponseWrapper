@@ -50,11 +50,16 @@ internal sealed class EnvelopeComposer(
     /// <param name="httpContext">The current request.</param>
     /// <param name="overrides">Envelope fields set on a <c>Result</c>.</param>
     /// <param name="declaredType">Data type used when <paramref name="value"/> is <c>null</c>.</param>
+    /// <param name="keepDeclaredType">
+    /// Data type is <paramref name="declaredType"/> rather than the runtime type of <paramref name="value"/>
+    /// (see <see cref="DeclaredTypeRule"/>), as long as no transformer or pagination replaced the value.
+    /// </param>
     public async Task<object> ComposeSuccessAsync(
         object? value,
         HttpContext httpContext,
         EnvelopeOverrides? overrides = null,
-        Type? declaredType = null)
+        Type? declaredType = null,
+        bool keepDeclaredType = false)
     {
         var responseContext = httpContext.RequestServices.GetService<IResponseContext>();
         var data = value is null ? null : ApplyTransformers(value, httpContext, ResponseTransformerStage.BeforePagination);
@@ -87,7 +92,10 @@ internal sealed class EnvelopeComposer(
                 overrides?.Metadata,
                 responseContext?.Pagination ?? pagination));
 
-        var plan = GetPlan(data?.GetType() ?? declaredType ?? typeof(object));
+        var dataType = keepDeclaredType && declaredType is not null && data is not null && ReferenceEquals(data, value)
+            ? declaredType
+            : data?.GetType() ?? declaredType ?? typeof(object);
+        var plan = GetPlan(dataType);
         var envelope = plan.Create(parts);
         await plan.Enrich(envelope, Enrichers, httpContext, logger);
 

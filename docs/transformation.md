@@ -84,7 +84,8 @@ On a wrapped endpoint the result's value is re-serialized with the application's
 | `KeepLast` | `4` (`Partial`, `CreditCard`), `2` (`Phone`) | trailing characters (`Partial`) or digits (`Phone`, `CreditCard`) kept |
 
 `null` values are written as `null`. `Partial` keeps the length; values not longer than the kept characters are masked
-entirely. `Phone` and `CreditCard` keep separators such as spaces, `+`, `(`, `)` and `-`.
+entirely. Lengths count UTF-16 code units; a character outside the Basic Multilingual Plane (an emoji) that would be cut
+in half by `KeepFirst`, `KeepLast` or `Email`'s first character is masked as a whole. `Phone` and `CreditCard` keep separators such as spaces, `+`, `(`, `)` and `-`.
 
 ### Records
 

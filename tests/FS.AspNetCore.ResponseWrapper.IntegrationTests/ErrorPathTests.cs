@@ -3,6 +3,7 @@ using System.Text.Json;
 using FS.AspNetCore.ResponseWrapper.IntegrationTests.Infrastructure;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace FS.AspNetCore.ResponseWrapper.IntegrationTests;
@@ -513,6 +514,23 @@ public sealed class ErrorPathTests
     }
 
     [Fact]
+    public async Task ProblemDetailsFormat_ApplicationProblem_KeepsTypeInstanceAndExtensions()
+    {
+        await using var app = await StartProblemDetailsAppAsync();
+
+        var response = await app.GetAsync($"{Base}/typed-problem");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.PaymentRequired);
+        response.MediaType.ShouldBe("application/problem+json");
+        var json = response.Json;
+        json.GetProperty("type").GetString().ShouldBe("https://example.com/probs/out-of-credit");
+        json.GetProperty("instance").GetString().ShouldBe("/accounts/12345/orders/7");
+        json.GetProperty("balance").GetInt32().ShouldBe(30);
+        json.GetProperty("title").GetString().ShouldBe("Your balance is 30, the order costs 50.");
+        json.GetProperty("code").GetString().ShouldBe("HTTP_402");
+    }
+
+    [Fact]
     public async Task ProblemDetailsFormat_ValidationException_WritesFieldErrors()
     {
         await using var app = await StartProblemDetailsAppAsync();
@@ -641,6 +659,43 @@ public sealed class ErrorPathTests
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         response.MediaType.ShouldBe("application/problem+json");
         response.Json.GetProperty("code").GetString().ShouldBe("NOT_FOUND");
+    }
+
+    [Theory]
+    [InlineData(ErrorPipeline.ExceptionHandler)]
+    [InlineData(ErrorPipeline.LegacyMiddleware)]
+    public async Task ControllerException_MvcJsonOptions_ErrorEnvelopeUsesSameNamingAsSuccess(ErrorPipeline pipeline)
+    {
+        await using var app = await TestApp.StartAsync(
+            configureServices: s => s.Configure<Microsoft.AspNetCore.Mvc.JsonOptions>(o => o.JsonSerializerOptions.PropertyNamingPolicy = null),
+            errorPipeline: pipeline);
+
+        var response = await app.GetAsync($"{Base}/validation-fields");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        response.Json.GetProperty("Success").GetBoolean().ShouldBeFalse();
+        response.Json.GetProperty("ValidationErrors").GetProperty("email")[0].GetString().ShouldBe("required");
+        response.Has("success").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task LegacyMiddleware_HeadersSetBeforeException_AreNotSentWithErrorResponse()
+    {
+        await using var app = await TestApp.StartAsync(
+            errorPipeline: ErrorPipeline.LegacyMiddleware,
+            endpoints: e => e.MapGet("/legacy-cached-throw", UserDto (HttpContext context) =>
+            {
+                context.Response.Headers.CacheControl = "public, max-age=3600";
+                context.Response.Headers.ETag = "\"v1\"";
+                throw new InvalidOperationException("boom");
+            }).WithResponseWrapper());
+
+        var response = await app.GetAsync("/legacy-cached-throw");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        response.Json.GetProperty("success").GetBoolean().ShouldBeFalse();
+        response.Headers.CacheControl?.Public.ShouldNotBe(true);
+        response.Headers.ETag.ShouldBeNull();
     }
 
     private static Task<TestApp> StartProblemDetailsAppAsync() =>

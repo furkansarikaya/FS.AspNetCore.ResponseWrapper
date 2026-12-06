@@ -2,6 +2,7 @@ using FS.AspNetCore.ResponseWrapper.Errors;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -18,6 +19,7 @@ internal sealed class ErrorResponseWriter(
     ErrorRegistry registry,
     EnvelopeComposer composer,
     ResponseMetadataBuilder metadataBuilder,
+    IOptions<JsonOptions> mvcJsonOptions,
     ILogger<ErrorResponseWriter> logger)
 {
     private const string ProblemJson = "application/problem+json";
@@ -49,16 +51,21 @@ internal sealed class ErrorResponseWriter(
             Log.ExpectedException(logger, httpContext.TraceIdentifier, exception.GetType().Name, error.HttpStatus, error.Code);
         }
 
-        return WriteAsync(httpContext, error, overrides: null, exception, format);
+        return WriteAsync(httpContext, error, overrides: null, exception, format, endpoint);
     }
 
-    /// <summary>Writes <paramref name="error"/> with its status, in <paramref name="format"/> or the configured format.</summary>
+    /// <summary>
+    /// Writes <paramref name="error"/> with its status, in <paramref name="format"/> or the configured format. An
+    /// envelope for an MVC action (<paramref name="endpoint"/>, else the current endpoint) is serialized with MVC's
+    /// <c>JsonOptions</c>, like its success envelopes; anything else with the minimal API <c>JsonOptions</c>.
+    /// </summary>
     public async Task WriteAsync(
         HttpContext httpContext,
         ErrorDescriptor error,
         EnvelopeOverrides? overrides,
         Exception? exception = null,
-        ErrorResponseFormat? format = null)
+        ErrorResponseFormat? format = null,
+        Endpoint? endpoint = null)
     {
         PrepareResponse(httpContext, error);
 
@@ -69,7 +76,15 @@ internal sealed class ErrorResponseWriter(
         }
 
         var envelope = await composer.ComposeErrorAsync(error, httpContext, overrides);
-        await httpContext.Response.WriteAsJsonAsync(envelope, envelope.GetType(), httpContext.RequestAborted);
+        var serializerOptions = (endpoint ?? httpContext.GetEndpoint())?.Metadata.GetMetadata<ActionDescriptor>() is not null
+            ? mvcJsonOptions.Value.JsonSerializerOptions
+            : null; // null: the minimal API JsonOptions.
+        await httpContext.Response.WriteAsJsonAsync(
+            envelope,
+            envelope.GetType(),
+            serializerOptions,
+            contentType: null,
+            httpContext.RequestAborted);
     }
 
     /// <summary>
@@ -163,6 +178,17 @@ internal sealed class ErrorResponseWriter(
         if (overrides is { Metadata.Count: > 0 })
         {
             foreach (var (key, value) in overrides.Metadata)
+            {
+                problem.Extensions.TryAdd(key, value);
+            }
+        }
+
+        // An application's own ProblemDetails keeps what identifies the problem; ResponseWrapper's members win.
+        if (error.Problem is { } source)
+        {
+            problem.Type = source.Type;
+            problem.Instance = source.Instance;
+            foreach (var (key, value) in source.Extensions)
             {
                 problem.Extensions.TryAdd(key, value);
             }

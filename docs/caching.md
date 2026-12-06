@@ -148,7 +148,8 @@ X-Correlation-ID: abc-456
 
 - `cache.storedAt` comes from the application's `TimeProvider`; `cache.age` is in whole seconds, rounded down.
 - Misses carry no `cache` block. `IncludeCacheMetadata = false` removes it from hits too (metadata is still refreshed).
-- Responses that are not JSON envelopes are replayed unchanged.
+- Responses that are not JSON envelopes are replayed unchanged. An envelope is a JSON object with a root boolean
+  `success` and a root `metadata` object; an unwrapped endpoint's own `metadata` property is never touched.
 
 ## What is never cached
 

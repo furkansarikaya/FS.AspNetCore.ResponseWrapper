@@ -124,9 +124,9 @@ internal sealed class ErrorRegistry(IOptions<ResponseWrapperOptions> options, Er
         {
             case HttpValidationProblemDetails problem:
                 // The framework title is generic; the configured validation message is used unless Detail is set.
-                return DescribeStatus(status, problem.Detail, AsReadOnly(problem.Errors));
+                return DescribeStatus(status, problem.Detail, AsReadOnly(problem.Errors)) with { Problem = problem };
             case ProblemDetails problem:
-                return DescribeStatus(status, problem.Detail ?? problem.Title, null);
+                return DescribeStatus(status, problem.Detail ?? problem.Title, null) with { Problem = problem };
             case string message:
                 return DescribeStatus(status, message, null);
             case null:
@@ -235,6 +235,12 @@ internal sealed record ErrorDescriptor(
     /// code or <c>_OTHER</c>.
     /// </summary>
     public string MetricErrorType { get; init; } = ErrorRegistry.OtherErrorType;
+
+    /// <summary>
+    /// The application's ProblemDetails this error was described from; in ProblemDetails format its <c>type</c>,
+    /// <c>instance</c> and extension members are kept.
+    /// </summary>
+    public ProblemDetails? Problem { get; init; }
 }
 
 /// <summary>An exception registration and the type it was registered for; both <c>null</c> when none applies.</summary>

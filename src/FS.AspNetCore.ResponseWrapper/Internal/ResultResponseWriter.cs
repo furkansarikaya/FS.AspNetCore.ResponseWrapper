@@ -1,6 +1,7 @@
 using FS.AspNetCore.ResponseWrapper.Errors;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -17,9 +18,11 @@ internal sealed class ResultResponseWriter(
     EnvelopeComposer composer,
     ErrorRegistry registry,
     ErrorResponseWriter writer,
+    IOptions<JsonOptions> jsonOptions,
     ILogger<ResultResponseWriter> logger)
 {
     private readonly ResponseWrapperOptions _options = options.Value;
+    private readonly DeclaredTypeRule _declaredTypes = new(() => jsonOptions.Value.SerializerOptions);
 
     public static Task ExecuteAsync(HttpContext httpContext, IResultEnvelope result)
     {
@@ -51,7 +54,12 @@ internal sealed class ResultResponseWriter(
         var status = overrides.HttpStatus ?? StatusCodes.Status200OK;
         if (_options.WrapSuccessResponses && applies && !composer.IsWrittenAsIs(value, result.ValueType))
         {
-            var envelope = await composer.ComposeSuccessAsync(value, httpContext, overrides, result.ValueType);
+            var envelope = await composer.ComposeSuccessAsync(
+                value,
+                httpContext,
+                overrides,
+                result.ValueType,
+                _declaredTypes.KeepsDeclaredType(result.ValueType, value));
             await EnvelopeHttpResult.WriteAsync(httpContext, envelope, status);
             return;
         }

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using FluentValidation;
+using FluentValidation.Results;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -22,8 +23,11 @@ public sealed class MapFluentValidationTests
         }
     }
 
-    private static async Task<(HttpStatusCode Status, JsonElement Json, string Body)> SendAsync(Action<ResponseWrapperOptions> configure)
+    private static async Task<(HttpStatusCode Status, JsonElement Json, string Body)> SendAsync(
+        Action<ResponseWrapperOptions> configure,
+        Action? validate = null)
     {
+        validate ??= () => new SignUpValidator().ValidateAndThrow(new SignUp("", "Grace"));
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
@@ -33,7 +37,7 @@ public sealed class MapFluentValidationTests
         app.UseExceptionHandler();
         app.MapGet("/sign-up", () =>
         {
-            new SignUpValidator().ValidateAndThrow(new SignUp("", "Grace"));
+            validate();
             return "ok";
         }).WithResponseWrapper();
         await app.StartAsync(TestContext.Current.CancellationToken);
@@ -56,6 +60,18 @@ public sealed class MapFluentValidationTests
         json.GetProperty("validationErrors").GetProperty("Email")[0].GetString().ShouldBe("Email is required");
         json.GetProperty("validationErrors").GetProperty("Name")[0].GetString().ShouldBe("Name is too long");
         json.GetProperty("errors").GetArrayLength().ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task MapFluentValidation_FailureWithoutPropertyName_Returns400UnderEmptyKey()
+    {
+        var (status, json, _) = await SendAsync(
+            o => o.MapFluentValidation(),
+            () => throw new ValidationException([new ValidationFailure { ErrorMessage = "Account is locked" }]));
+
+        status.ShouldBe(HttpStatusCode.BadRequest);
+        json.GetProperty("validationErrors").GetProperty("")[0].GetString().ShouldBe("Account is locked");
+        json.GetProperty("errors")[0].GetString().ShouldBe("Account is locked");
     }
 
     [Fact]

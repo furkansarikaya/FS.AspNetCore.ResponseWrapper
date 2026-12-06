@@ -177,6 +177,14 @@ public static class MinimalEndpoints
         app.MapMethods("/minimal/head", [HttpMethods.Get, HttpMethods.Head], (CallCounter calls) => new Item(calls.Increment(), "head"))
             .CacheOutput(ResponseWrapperCaching.PolicyName);
 
+        // Not an envelope, but has a top-level "metadata" object of its own.
+        app.MapGet("/minimal/own-metadata", (CallCounter calls) => new
+            {
+                Calls = calls.Increment(),
+                Metadata = new { RequestId = "user-request", Timestamp = "user-time", ExecutionTimeMs = 42 },
+            })
+            .CacheOutput(ResponseWrapperCaching.PolicyName);
+
         app.MapGet("/minimal/text", (CallCounter calls) => $"text {calls.Increment()}")
             .CacheOutput(ResponseWrapperCaching.PolicyName);
 

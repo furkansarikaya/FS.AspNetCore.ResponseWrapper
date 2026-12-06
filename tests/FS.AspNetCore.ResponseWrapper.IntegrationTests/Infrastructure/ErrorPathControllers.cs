@@ -32,6 +32,21 @@ public sealed class ErrorPathsController(IResponseContext responseContext) : Con
     [HttpGet("not-found-empty")]
     public IActionResult NotFoundEmpty() => NotFound();
 
+    [HttpGet("typed-problem")]
+    public IActionResult TypedProblem()
+    {
+        var problem = new ProblemDetails
+        {
+            Status = 402,
+            Title = "Out of credit",
+            Detail = "Your balance is 30, the order costs 50.",
+            Type = "https://example.com/probs/out-of-credit",
+            Instance = "/accounts/12345/orders/7",
+        };
+        problem.Extensions["balance"] = 30;
+        return new ObjectResult(problem) { StatusCode = 402 };
+    }
+
     [HttpGet("bad-request-object")]
     public IActionResult BadRequestObject() => BadRequest(new { reason = "quota" });
 

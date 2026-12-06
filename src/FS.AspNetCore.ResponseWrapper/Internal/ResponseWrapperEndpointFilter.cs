@@ -4,6 +4,7 @@ using FS.AspNetCore.ResponseWrapper.Errors;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Http.Json;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +23,7 @@ internal sealed class ResponseWrapperEndpointFilter(
     ResponseMetadataBuilder metadataBuilder,
     ErrorRegistry registry,
     ErrorResponseWriter writer,
+    IOptions<JsonOptions> jsonOptions,
     ILogger<ResponseWrapperEndpointFilter> logger)
 {
     /// <summary>Typed results that write a <c>Location</c> header, and how to read it.</summary>
@@ -35,6 +37,8 @@ internal sealed class ResponseWrapperEndpointFilter(
 
     private readonly ResponseWrapperOptions _options = options.Value;
     private readonly ConcurrentDictionary<Type, Func<IResult, HttpContext, string?>?> _locationReaders = new();
+    private readonly ConcurrentDictionary<Type, Type?> _valueTypes = new();
+    private readonly DeclaredTypeRule _declaredTypes = new(() => jsonOptions.Value.SerializerOptions);
 
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
@@ -58,6 +62,7 @@ internal sealed class ResponseWrapperEndpointFilter(
             null => _options.WrapSuccessResponses ? TypedResults.NoContent() : null,
             Filters.ISpecialResult => result, // The result owns its response.
             IResultEnvelope => result, // Result / Result<T> write themselves as envelopes.
+            EnvelopeHttpResult or ErrorHttpResult => result, // Already wrapped by this filter on the group or route.
             IResult httpResult => await WrapHttpResultAsync(httpResult, httpContext),
             _ => await WrapValueAsync(result, httpContext),
         };
@@ -102,7 +107,12 @@ internal sealed class ResponseWrapperEndpointFilter(
         }
 
         var location = ReadLocation(result, httpContext);
-        var envelope = await composer.ComposeSuccessAsync(value, httpContext);
+        var declaredType = DeclaredValueType(result);
+        var envelope = await composer.ComposeSuccessAsync(
+            value,
+            httpContext,
+            declaredType: declaredType,
+            keepDeclaredType: _declaredTypes.KeepsDeclaredType(declaredType, value));
         return new EnvelopeHttpResult(envelope, status ?? StatusCodes.Status200OK, location);
     }
 
@@ -138,6 +148,12 @@ internal sealed class ResponseWrapperEndpointFilter(
             type.IsGenericType && LocationReaders.TryGetValue(type.GetGenericTypeDefinition(), out var reader)
                 ? reader.MakeGenericMethod(type.GetGenericArguments()).CreateDelegate<Func<IResult, HttpContext, string?>>()
                 : null)?.Invoke(result, httpContext);
+
+    /// <summary>The <c>TValue</c> of a typed result (<c>Ok&lt;TValue&gt;</c>), the type it would serialize its value as.</summary>
+    private Type? DeclaredValueType(IResult result) =>
+        _valueTypes.GetOrAdd(result.GetType(), static type =>
+            Array.Find(type.GetInterfaces(), i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IValueHttpResult<>))
+                ?.GetGenericArguments()[0]);
 
     private static MethodInfo Reader(string name) =>
         typeof(ResponseWrapperEndpointFilter).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)!;

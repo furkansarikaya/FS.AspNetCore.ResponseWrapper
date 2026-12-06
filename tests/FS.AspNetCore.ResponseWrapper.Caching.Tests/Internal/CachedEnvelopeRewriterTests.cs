@@ -24,17 +24,17 @@ public sealed class CachedEnvelopeRewriterTests
     [Fact]
     public void TryRewrite_FormattedJson_KeepsEveryOtherByte()
     {
-        const string json = "{ \"data\" : [ 1 , 2.50 , \"\\u00fc\" ] ,\n \"metadata\" : { \"requestId\" : \"req-1\" } }";
+        const string json = "{ \"success\" : true , \"data\" : [ 1 , 2.50 , \"\\u00fc\" ] ,\n \"metadata\" : { \"requestId\" : \"req-1\" } }";
 
         var result = Rewrite(json);
 
-        result.ShouldBe("{ \"data\" : [ 1 , 2.50 , \"\\u00fc\" ] ,\n \"metadata\" : { \"requestId\" : \"req-2\" ,\"cache\":{\"hit\":true,\"storedAt\":\"2026-12-06T10:00:00Z\",\"age\":30}} }");
+        result.ShouldBe("{ \"success\" : true , \"data\" : [ 1 , 2.50 , \"\\u00fc\" ] ,\n \"metadata\" : { \"requestId\" : \"req-2\" ,\"cache\":{\"hit\":true,\"storedAt\":\"2026-12-06T10:00:00Z\",\"age\":30}} }");
     }
 
     [Fact]
     public void TryRewrite_MissingFields_AreNotAdded()
     {
-        const string json = """{"metadata":{"path":"/p"}}""";
+        const string json = """{"success":true,"metadata":{"path":"/p"}}""";
 
         var result = Rewrite(json, Fresh with { Cache = null });
 
@@ -44,7 +44,7 @@ public sealed class CachedEnvelopeRewriterTests
     [Fact]
     public void TryRewrite_NoCorrelationIdAvailable_KeepsStoredValue()
     {
-        const string json = """{"metadata":{"correlationId":"corr-1"}}""";
+        const string json = """{"success":true,"metadata":{"correlationId":"corr-1"}}""";
 
         var result = Rewrite(json, Fresh with { CorrelationId = null, Cache = null });
 
@@ -54,7 +54,7 @@ public sealed class CachedEnvelopeRewriterTests
     [Fact]
     public void TryRewrite_NonNumericExecutionTime_IsKept()
     {
-        const string json = """{"metadata":{"executionTimeMs":null}}""";
+        const string json = """{"success":true,"metadata":{"executionTimeMs":null}}""";
 
         var result = Rewrite(json, Fresh with { Cache = null });
 
@@ -64,23 +64,23 @@ public sealed class CachedEnvelopeRewriterTests
     [Fact]
     public void TryRewrite_EmptyMetadata_AddsCacheWithoutComma()
     {
-        var result = Rewrite("""{"metadata":{}}""");
+        var result = Rewrite("""{"success":true,"metadata":{}}""");
 
-        result.ShouldBe("""{"metadata":{"cache":{"hit":true,"storedAt":"2026-12-06T10:00:00Z","age":30}}}""");
+        result.ShouldBe("""{"success":true,"metadata":{"cache":{"hit":true,"storedAt":"2026-12-06T10:00:00Z","age":30}}}""");
     }
 
     [Fact]
     public void TryRewrite_ExistingCacheBlock_IsReplaced()
     {
-        var result = Rewrite("""{"metadata":{"cache":{"hit":false},"path":"/p"}}""");
+        var result = Rewrite("""{"success":true,"metadata":{"cache":{"hit":false},"path":"/p"}}""");
 
-        result.ShouldBe("""{"metadata":{"cache":{"hit":true,"storedAt":"2026-12-06T10:00:00Z","age":30},"path":"/p"}}""");
+        result.ShouldBe("""{"success":true,"metadata":{"cache":{"hit":true,"storedAt":"2026-12-06T10:00:00Z","age":30},"path":"/p"}}""");
     }
 
     [Fact]
     public void TryRewrite_ExistingCacheBlockWithoutCacheInfo_IsKept()
     {
-        const string json = """{"metadata":{"cache":{"hit":false}}}""";
+        const string json = """{"success":true,"metadata":{"cache":{"hit":false}}}""";
 
         var result = Rewrite(json, Fresh with { Cache = null });
 
@@ -90,16 +90,16 @@ public sealed class CachedEnvelopeRewriterTests
     [Fact]
     public void TryRewrite_EscapedPropertyNames_AreMatched()
     {
-        var result = Rewrite("""{"meta\u0064ata":{"request\u0049d":"req-1"}}""", Fresh with { Cache = null });
+        var result = Rewrite("""{"success":true,"meta\u0064ata":{"request\u0049d":"req-1"}}""", Fresh with { Cache = null });
 
-        result.ShouldBe("""{"meta\u0064ata":{"request\u0049d":"req-2"}}""");
+        result.ShouldBe("""{"success":true,"meta\u0064ata":{"request\u0049d":"req-2"}}""");
     }
 
     [Fact]
     public void TryRewrite_LongEscapedPropertyName_IsNotMatched()
     {
         var name = string.Concat(Enumerable.Repeat("\\u0061", 20));
-        var json = "{\"" + name + "\":1,\"metadata\":{}}";
+        var json = "{\"success\":true,\"" + name + "\":1,\"metadata\":{}}";
 
         var result = Rewrite(json, Fresh with { Cache = null });
 
@@ -109,9 +109,9 @@ public sealed class CachedEnvelopeRewriterTests
     [Fact]
     public void TryRewrite_PascalCaseMetadata_AddsPascalCaseCacheBlock()
     {
-        var result = Rewrite("""{"Metadata":{"RequestId":"req-1"}}""");
+        var result = Rewrite("""{"Success":true,"Metadata":{"RequestId":"req-1"}}""");
 
-        result.ShouldBe("""{"Metadata":{"RequestId":"req-2","Cache":{"Hit":true,"StoredAt":"2026-12-06T10:00:00Z","Age":30}}}""");
+        result.ShouldBe("""{"Success":true,"Metadata":{"RequestId":"req-2","Cache":{"Hit":true,"StoredAt":"2026-12-06T10:00:00Z","Age":30}}}""");
     }
 
     [Theory]
@@ -119,6 +119,9 @@ public sealed class CachedEnvelopeRewriterTests
     [InlineData("\"text\"")]
     [InlineData("{\"data\":1}")]
     [InlineData("{\"metadata\":null}")]
+    [InlineData("{\"metadata\":{\"requestId\":\"user\"}}")]
+    [InlineData("{\"success\":\"yes\",\"metadata\":{\"requestId\":\"user\"}}")]
+    [InlineData("{\"data\":{\"success\":true},\"metadata\":{\"requestId\":\"user\"}}")]
     [InlineData("{\"metadata\":{\"requestId\":")]
     [InlineData("not json")]
     [InlineData("")]

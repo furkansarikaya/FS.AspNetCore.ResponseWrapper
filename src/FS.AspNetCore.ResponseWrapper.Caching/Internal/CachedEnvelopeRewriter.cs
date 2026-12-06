@@ -32,7 +32,7 @@ internal static class CachedEnvelopeRewriter
         Cache,
     }
 
-    /// <summary>Rewrites <paramref name="json"/>; returns <c>false</c> when it is not an object with a root <c>metadata</c> object.</summary>
+    /// <summary>Rewrites <paramref name="json"/>; returns <c>false</c> when it is not an envelope (an object with a root boolean <c>success</c> and a root <c>metadata</c> object).</summary>
     public static bool TryRewrite(ReadOnlySpan<byte> json, FreshMetadata fresh, out byte[] result)
     {
         result = [];
@@ -61,13 +61,23 @@ internal static class CachedEnvelopeRewriter
             return false;
         }
 
+        // An envelope has a root boolean "success" next to "metadata"; any other object with a "metadata" property is
+        // the application's own JSON and is replayed byte for byte.
+        bool hasSuccess = false, hasMetadata = false;
         while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
         {
             var isMetadata = JsonNames.Equals(ref reader, "metadata"u8);
+            var isSuccess = !isMetadata && JsonNames.Equals(ref reader, "success"u8);
             var pascalCase = isMetadata && IsUpper(ref reader);
             reader.Read();
 
-            if (!isMetadata)
+            if (isSuccess)
+            {
+                hasSuccess |= reader.TokenType is JsonTokenType.True or JsonTokenType.False;
+                continue;
+            }
+
+            if (!isMetadata || hasMetadata)
             {
                 reader.Skip();
                 continue;
@@ -78,11 +88,11 @@ internal static class CachedEnvelopeRewriter
                 return false;
             }
 
+            hasMetadata = true;
             CollectMetadataEdits(ref reader, fresh, pascalCase, edits);
-            return true;
         }
 
-        return false;
+        return hasSuccess && hasMetadata;
     }
 
     private static void CollectMetadataEdits(ref Utf8JsonReader reader, FreshMetadata fresh, bool pascalCase, List<Edit> edits)

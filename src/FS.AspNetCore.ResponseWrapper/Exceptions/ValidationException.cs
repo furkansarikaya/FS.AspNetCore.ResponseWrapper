@@ -48,13 +48,13 @@ public class ValidationException : ApplicationExceptionBase
     /// Initializes a new instance from individual property/message failures, grouping them by property name.
     /// Integrations (for example FS.AspNetCore.ResponseWrapper.FluentValidation) convert their failures to this shape.
     /// </summary>
-    /// <param name="failures">Pairs of property name and error message.</param>
+    /// <param name="failures">Pairs of property name and error message; a <c>null</c> property name groups under <c>""</c> (an object-level error).</param>
     public ValidationException(IEnumerable<KeyValuePair<string, string>> failures)
         : base(DefaultMessage, "VALIDATION_ERROR")
     {
         ArgumentNullException.ThrowIfNull(failures);
         Errors = failures
-            .GroupBy(f => f.Key, f => f.Value, StringComparer.Ordinal)
+            .GroupBy(f => f.Key ?? string.Empty, f => f.Value, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
     }
 

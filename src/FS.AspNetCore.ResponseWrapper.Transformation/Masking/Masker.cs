@@ -10,6 +10,18 @@ internal static class Masker
             return new string(mask, value.Length);
         }
 
+        // A kept part never ends or starts inside a surrogate pair: half a character is invalid UTF-16 (written as
+        // U+FFFD) and still reveals part of the masked character, so the boundary character is masked instead.
+        if (keepFirst > 0 && char.IsHighSurrogate(value[keepFirst - 1]))
+        {
+            keepFirst--;
+        }
+
+        if (keepLast > 0 && char.IsLowSurrogate(value[^keepLast]))
+        {
+            keepLast--;
+        }
+
         return string.Create(value.Length, (value, keepFirst, keepLast, mask), static (span, state) =>
         {
             var (source, first, last, m) = state;
@@ -26,7 +38,7 @@ internal static class Masker
             return new string(mask, fullLength);
         }
 
-        var visible = at > 1 ? value[..1] : string.Empty;
+        var visible = at > 1 && !char.IsSurrogate(value[0]) ? value[..1] : string.Empty;
         return string.Concat(visible, new string(mask, 3), value.AsSpan(at));
     }
 

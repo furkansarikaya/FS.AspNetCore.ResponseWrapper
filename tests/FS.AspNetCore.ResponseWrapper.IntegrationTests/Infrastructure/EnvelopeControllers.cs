@@ -15,6 +15,12 @@ public sealed record HttpLog(string Url, int StatusCode);
 
 public sealed record FileDto(string Name, Dictionary<string, string> Metadata);
 
+[JsonPolymorphic]
+[JsonDerivedType(typeof(Circle), "circle")]
+public abstract record Shape;
+
+public sealed record Circle(double Radius) : Shape;
+
 /// <summary>An <see cref="ObjectResult"/> that opts out of wrapping through <see cref="ISpecialResult"/>.</summary>
 public sealed class SpecialObjectResult(object value) : ObjectResult(value), ISpecialResult;
 
@@ -54,6 +60,12 @@ public sealed class EnvelopeController(IResponseContext responseContext) : Contr
 {
     [HttpGet("comments")]
     public List<Comment> Comments() => [new(1, "first"), new(2, "second")];
+
+    [HttpGet("shape")]
+    public Shape GetShape() => new Circle(2);
+
+    [HttpGet("shapes")]
+    public List<Shape> GetShapes() => [new Circle(1)];
 
     [HttpGet("post")]
     public Post GetPost() => new(1, "Title", new Comment(9, "inner"));

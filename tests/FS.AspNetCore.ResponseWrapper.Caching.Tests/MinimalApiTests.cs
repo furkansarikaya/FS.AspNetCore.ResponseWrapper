@@ -18,6 +18,19 @@ public sealed class MinimalApiTests
     }
 
     [Fact]
+    public async Task MapGet_NonEnvelopeWithMetadataProperty_HitIsReplayedUnchanged()
+    {
+        await using var app = await CachingTestApp.StartAsync();
+        var miss = await app.GetAsync("/minimal/own-metadata");
+
+        var hit = await app.GetAsync("/minimal/own-metadata");
+
+        app.Calls.Count.ShouldBe(1);
+        hit.Body.ShouldBe("""{"calls":1,"metadata":{"requestId":"user-request","timestamp":"user-time","executionTimeMs":42}}""");
+        hit.Body.ShouldBe(miss.Body);
+    }
+
+    [Fact]
     public async Task MapGet_TextResponse_HitIsReplayedUnchanged()
     {
         await using var app = await CachingTestApp.StartAsync();

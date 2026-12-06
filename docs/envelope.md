@@ -20,6 +20,11 @@ Null fields other than `data` are omitted. Property names follow your JSON optio
 and ignore rules as an unwrapped response. The wrapper never rebuilds the object, never removes properties by name and
 never changes casing. A property called `Message`, `StatusCode` or `Metadata` on a nested object stays where it is.
 
+A value whose declared type is polymorphic (`[JsonPolymorphic]` / `[JsonDerivedType]`, or a resolver that configures
+polymorphism) is serialized as that declared type, so `data` keeps its `$type` discriminator: an action returning
+`Shape`, a `Result<Shape>`, or a Minimal API `TypedResults.Ok<Shape>(...)` gives `"data": { "$type": "circle", ... }`,
+exactly like the unwrapped response.
+
 The only exception is pagination: a recognised page is split into `data.items` and `metadata.pagination`
 (see [Pagination](pagination.md)). Field selection (`?fields=`, see [Transformation](transformation.md)) prunes
 `data` only when the client asks for it.

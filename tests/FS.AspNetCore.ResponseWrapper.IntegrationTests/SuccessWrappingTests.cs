@@ -22,6 +22,26 @@ public sealed class SuccessWrappingTests
     }
 
     [Fact]
+    public async Task Get_PolymorphicDeclaredType_KeepsTypeDiscriminator()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync("/api/envelope/shape");
+
+        response.Json.GetProperty("data").GetRawText().ShouldBe("""{"$type":"circle","radius":2}""");
+    }
+
+    [Fact]
+    public async Task Get_ListOfPolymorphicType_KeepsTypeDiscriminator()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync("/api/envelope/shapes");
+
+        response.Json.GetProperty("data").GetRawText().ShouldBe("""[{"$type":"circle","radius":1}]""");
+    }
+
+    [Fact]
     public async Task Get_ObjectResult_IncludesRequestMetadata()
     {
         await using var app = await TestApp.StartAsync();

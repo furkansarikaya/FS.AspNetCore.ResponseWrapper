@@ -31,12 +31,14 @@ internal sealed class ApiResponseWrapperFilter(
     ResponseMetadataBuilder metadataBuilder,
     ErrorRegistry registry,
     ErrorResponseWriter writer,
+    IOptions<JsonOptions> jsonOptions,
     ILogger<ApiResponseWrapperFilter> logger) : IAsyncAlwaysRunResultFilter, IAsyncResourceFilter
 {
     /// <summary>Before <c>[ApiController]</c>'s client-error result filter (-2000).</summary>
     public const int FilterOrder = -3000;
 
     private readonly ResponseWrapperOptions _options = options.Value;
+    private readonly DeclaredTypeRule _declaredTypes = new(() => jsonOptions.Value.JsonSerializerOptions);
 
     public Task OnResourceExecutionAsync(ResourceExecutingContext context, ResourceExecutionDelegate next)
     {
@@ -63,7 +65,12 @@ internal sealed class ApiResponseWrapperFilter(
         }
         else if (ShouldWrapSuccess(context, out var objectResult, out var value))
         {
-            var envelope = await composer.ComposeSuccessAsync(value, context.HttpContext);
+            var declaredType = objectResult.DeclaredType;
+            var envelope = await composer.ComposeSuccessAsync(
+                value,
+                context.HttpContext,
+                declaredType: declaredType,
+                keepDeclaredType: _declaredTypes.KeepsDeclaredType(declaredType, value));
             objectResult.Value = envelope;
             objectResult.DeclaredType = envelope.GetType();
         }
@@ -97,7 +104,12 @@ internal sealed class ApiResponseWrapperFilter(
         var value = result.HasValue ? result.Value : null;
         if (_options.WrapSuccessResponses && AppliesTo(context) && !composer.IsWrittenAsIs(value, result.ValueType))
         {
-            var envelope = await composer.ComposeSuccessAsync(value, context.HttpContext, overrides, result.ValueType);
+            var envelope = await composer.ComposeSuccessAsync(
+                value,
+                context.HttpContext,
+                overrides,
+                result.ValueType,
+                _declaredTypes.KeepsDeclaredType(result.ValueType, value));
             objectResult.Value = envelope;
             objectResult.DeclaredType = envelope.GetType();
         }

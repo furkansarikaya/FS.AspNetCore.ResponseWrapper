@@ -65,6 +65,17 @@ public sealed class FluentValidationExtensionsTests
     }
 
     [Fact]
+    public void ToValidationException_FailureWithoutPropertyName_GroupsUnderEmptyKey()
+    {
+        ValidationFailure[] failures = [new() { ErrorMessage = "Account is locked" }, new("Email", "required")];
+
+        var exception = failures.ToValidationException();
+
+        exception.Errors[""].ShouldBe(["Account is locked"]);
+        exception.Errors["Email"].ShouldBe(["required"]);
+    }
+
+    [Fact]
     public void ToValidationException_NullFailures_Throws()
     {
         Should.Throw<ArgumentNullException>(() => ((IEnumerable<ValidationFailure>)null!).ToValidationException());
