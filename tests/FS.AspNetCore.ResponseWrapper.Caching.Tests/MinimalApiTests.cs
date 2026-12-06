@@ -61,6 +61,22 @@ public sealed class MinimalApiTests
     }
 
     [Fact]
+    public async Task MapGet_WrappedEndpointReturningExcludedTypeShapedLikeEnvelope_HitIsReplayedUnchanged()
+    {
+        await using var app = await CachingTestApp.StartAsync(
+            configureServices: services => services.Configure<ResponseWrapperOptions>(o => o.ExcludedTypes = [.. o.ExcludedTypes, typeof(EnvelopeShapedReport)]));
+        var miss = await app.GetAsync("/minimal/excluded-report", r => r.WithCorrelationId("corr-1"));
+        app.Time.Advance(TimeSpan.FromSeconds(3));
+
+        var hit = await app.GetAsync("/minimal/excluded-report", r => r.WithCorrelationId("corr-2"));
+
+        app.Calls.Count.ShouldBe(1);
+        miss.Body.ShouldBe("""{"success":true,"calls":1,"metadata":{"requestId":"report-request","timestamp":"report-time"}}""");
+        hit.Body.ShouldBe(miss.Body);
+        hit.Header("X-Correlation-ID").ShouldBe("corr-2");
+    }
+
+    [Fact]
     public async Task MapGet_TextResponse_HitIsReplayedUnchanged()
     {
         await using var app = await CachingTestApp.StartAsync();

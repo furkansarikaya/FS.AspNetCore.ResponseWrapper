@@ -99,7 +99,8 @@ httpContext.Items["QueryStats"] = new Dictionary<string, object>
 ```
 
 `Items["QueryStats"]` must be an `IDictionary<string, object>`. The numeric entries may be any `IConvertible` number;
-missing ones are `0`. `ExecutedQueries` must be a `string[]` (other collection types are ignored). Without the item,
+missing or non-numeric ones are `0`, and a value outside the field's range (`int` for the counts, `long` for the time)
+is clamped to it, so statistics never fail the response. `ExecutedQueries` must be a `string[]` (other collection types are ignored). Without the item,
 `metadata.query` is omitted.
 
 Avoid `ExecutedQueries` in production: SQL text can reveal schema details.
@@ -371,3 +372,24 @@ The same pattern works for `ResponseEnrichers` and `ResponseTransformers`. Regis
 (`AddSingleton<IMetadataProvider, ...>()`) does nothing: the wrapper reads the option lists, not the container. Hooks
 are created once and shared by all requests, so they must be thread-safe; read per-request data from the `HttpContext`
 argument, not from scoped services captured in the constructor.
+
+### `IResponseEnvelopeFeature` — was the body an envelope?
+
+Middleware that has to know whether a response is an envelope, rather than a plain body that happens to have a root
+`success` and `metadata` (a type in `ExcludedTypes`, a skipped endpoint), reads the `IResponseEnvelopeFeature`
+(namespace `FS.AspNetCore.ResponseWrapper.Context`) of the request after the endpoint ran. `IsEnvelope` is `true` when
+the body is an `ApiResponse<T>` the wrapper composed (success or error) or one a wrapped endpoint returned; otherwise
+the feature is absent or `false`. Error envelopes written by the exception handler are reported only to a feature you
+installed (see below): adding one there would cost an allocation on every failed request.
+
+```csharp
+app.Use(async (context, next) =>
+{
+    await next(context);
+    var isEnvelope = context.Features.Get<IResponseEnvelopeFeature>()?.IsEnvelope == true;
+});
+```
+
+The wrapper sets it before the body is written. To act at that moment (the Caching package records it in the header
+snapshot Output Caching stores), set your own implementation of the interface before the endpoint runs: the wrapper
+calls its setter instead of adding its own feature.

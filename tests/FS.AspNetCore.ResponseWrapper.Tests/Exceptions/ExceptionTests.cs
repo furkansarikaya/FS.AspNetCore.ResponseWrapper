@@ -133,4 +133,68 @@ public sealed class ExceptionTests
 
         exception.Code.ShouldBe("INSUFFICIENT_FUNDS");
     }
+
+    private static readonly InvalidOperationException Inner = new("inner");
+
+    public static TheoryData<ApplicationExceptionBase, string> CodeConstructors => new()
+    {
+        { new BadRequestException("x", "C"), "C" },
+        { new ConflictException("x", "C"), "C" },
+        { new ForbiddenAccessException("x", "C"), "C" },
+        { new NotFoundException("x", "C"), "C" },
+        { new ServiceUnavailableException("x", "C"), "C" },
+        { new FS.AspNetCore.ResponseWrapper.Exceptions.TimeoutException("x", "C"), "C" },
+        { new TooManyRequestsException("x", "C"), "C" },
+        { new UnauthorizedException("x", "C"), "C" },
+        { new ValidationException("x", "C"), "C" },
+    };
+
+    public static TheoryData<ApplicationExceptionBase, string?> InnerExceptionConstructors => new()
+    {
+        { new BadRequestException("x", "C", Inner), "C" },
+        { new BusinessException("x", Inner), null },
+        { new BusinessException("x", "C", Inner), "C" },
+        { new ConflictException("x", "C", Inner), "C" },
+        { new CustomHttpStatusException("x", 418, "C", Inner), "C" },
+        { new ForbiddenAccessException("x", "C", Inner), "C" },
+        { new NotFoundException("x", "C", Inner), "C" },
+        { new ServiceUnavailableException("x", "C", Inner), "C" },
+        { new FS.AspNetCore.ResponseWrapper.Exceptions.TimeoutException("x", "C", Inner), "C" },
+        { new TooManyRequestsException("x", "C", Inner), "C" },
+        { new UnauthorizedException("x", "C", Inner), "C" },
+    };
+
+    [Theory]
+    [MemberData(nameof(CodeConstructors))]
+    public void Constructor_MessageAndCode_AssignsBoth(ApplicationExceptionBase exception, string expectedCode)
+    {
+        exception.Message.ShouldBe("x");
+        exception.Code.ShouldBe(expectedCode);
+    }
+
+    [Theory]
+    [MemberData(nameof(InnerExceptionConstructors))]
+    public void Constructor_WithInnerException_KeepsInnerExceptionAndCode(ApplicationExceptionBase exception, string? expectedCode)
+    {
+        exception.InnerException.ShouldBeSameAs(Inner);
+        exception.Message.ShouldBe("x");
+        exception.Code.ShouldBe(expectedCode);
+    }
+
+    [Fact]
+    public void NotFoundException_NameKeyAndInnerException_FormatsMessageAndKeepsInner()
+    {
+        var exception = new NotFoundException("User", 42, Inner);
+
+        exception.Message.ShouldBe("User (42) was not found.");
+        exception.InnerException.ShouldBeSameAs(Inner);
+    }
+
+    [Theory]
+    [InlineData(399)]
+    [InlineData(600)]
+    public void CustomHttpStatusException_WithInnerExceptionAndNonErrorStatus_Throws(int status)
+    {
+        Should.Throw<ArgumentOutOfRangeException>(() => new CustomHttpStatusException("x", status, "C", Inner));
+    }
 }

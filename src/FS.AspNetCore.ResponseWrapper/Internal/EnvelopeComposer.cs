@@ -35,11 +35,13 @@ internal sealed class EnvelopeComposer(
     public bool IsEnvelope(object value) => GetPlan(value.GetType()).IsEnvelope;
 
     /// <summary>
-    /// Whether a <c>Result</c> success value is written without an envelope: it already is one, or its declared
-    /// (<paramref name="valueType"/>) or runtime type is in <see cref="ResponseWrapperOptions.ExcludedTypes"/>.
+    /// Whether a <c>Result</c> success value is written without an envelope: it already is one (by value, or by declared
+    /// type so a <c>null</c> envelope is written as no content), or its declared (<paramref name="valueType"/>) or runtime
+    /// type is in <see cref="ResponseWrapperOptions.ExcludedTypes"/>.
     /// </summary>
     public bool IsWrittenAsIs(object? value, Type valueType) =>
-        RequestFilter.IsExcludedType(valueType, _options)
+        GetPlan(valueType).IsEnvelope
+        || RequestFilter.IsExcludedType(valueType, _options)
         || (value is not null && (IsEnvelope(value) || RequestFilter.IsExcludedType(value.GetType(), _options)));
 
     /// <summary>

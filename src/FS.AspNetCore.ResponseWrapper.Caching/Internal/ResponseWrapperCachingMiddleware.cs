@@ -11,9 +11,10 @@ using Microsoft.Net.Http.Headers;
 namespace FS.AspNetCore.ResponseWrapper.Caching.Internal;
 
 /// <summary>
-/// Wraps Output Caching. When Output Caching serves a stored envelope of a wrapped endpoint, rewrites its request
-/// metadata for the current request and refreshes the correlation id header. Misses, uncached requests and hits of
-/// endpoints the wrapper does not wrap pass through untouched.
+/// Wraps Output Caching. When Output Caching serves a stored envelope the core wrote (recorded through
+/// <see cref="Context.IResponseEnvelopeFeature"/> when the entry was stored), rewrites its request metadata for the current
+/// request and refreshes the correlation id header. Misses, uncached requests and hits of any other body (endpoints the
+/// wrapper does not wrap, excluded paths and types) pass through untouched.
 /// </summary>
 internal sealed class ResponseWrapperCachingMiddleware(
     RequestDelegate next,
@@ -60,23 +61,19 @@ internal sealed class ResponseWrapperCachingMiddleware(
         var storedAt = ReadStoredAt(response, state.RequestTime);
         var body = await state.BodyFeature!.GetCapturedBodyAsync();
 
-        // Only the wrapper writes envelopes: an unwrapped endpoint's own body is replayed as stored, even when it is
-        // shaped like one (a root "success" and "metadata" of its own).
-        if (!IsWrapped(context))
-        {
-            Log.ServedUnchanged(logger, context.TraceIdentifier);
-            await WriteBodyAsync(response, body, context.RequestAborted);
-            return;
-        }
-
-        var correlationId = ResolveCorrelationId(context);
+        var isEnvelope = ReadEnvelopeMarker(response);
+        var correlationId = isEnvelope || CarriesCorrelationId(context) ? ResolveCorrelationId(context) : null;
         if (correlationId is not null)
         {
             response.Headers[_wrapperOptions.CorrelationIdHeaderName] = correlationId;
         }
 
-        if (body.IsEmpty)
+        // Only envelopes the core wrote are rewritten: any other body is replayed as stored, even when it is shaped like
+        // one (a root "success" and "metadata" of its own), such as an ExcludedTypes value of a wrapped endpoint.
+        if (!isEnvelope)
         {
+            Log.ServedUnchanged(logger, context.TraceIdentifier);
+            await WriteBodyAsync(response, body, context.RequestAborted);
             return;
         }
 
@@ -101,10 +98,25 @@ internal sealed class ResponseWrapperCachingMiddleware(
         await WriteBodyAsync(response, body, context.RequestAborted);
     }
 
-    private bool IsWrapped(HttpContext context) =>
-        context.GetEndpoint() is { } endpoint
-        && ResponseWrapperEndpoints.IsWrapped(endpoint, _wrapperOptions)
-        && !ResponseWrapperEndpoints.IsExcludedPath(context.Request.Path, _wrapperOptions);
+    /// <summary>
+    /// The core sends the correlation id header with every response it tracks, wrapped or not (an excluded type of a
+    /// wrapped endpoint): a replayed one belongs to the request that stored the entry. A <c>304</c> replays no such
+    /// header; it gets one when the endpoint is wrapped, as its full response would.
+    /// </summary>
+    private bool CarriesCorrelationId(HttpContext context) =>
+        context.Response.Headers.ContainsKey(_wrapperOptions.CorrelationIdHeaderName)
+        || (context.Response.StatusCode == StatusCodes.Status304NotModified
+            && context.GetEndpoint() is { } endpoint
+            && ResponseWrapperEndpoints.IsWrapped(endpoint, _wrapperOptions)
+            && !ResponseWrapperEndpoints.IsExcludedPath(context.Request.Path, _wrapperOptions));
+
+    /// <summary>Whether the stored entry is an envelope the core wrote; removes the internal marker header.</summary>
+    internal static bool ReadEnvelopeMarker(HttpResponse response)
+    {
+        var isEnvelope = response.Headers.ContainsKey(CacheRequestState.EnvelopeHeader);
+        response.Headers.Remove(CacheRequestState.EnvelopeHeader);
+        return isEnvelope;
+    }
 
     private static async Task WriteBodyAsync(HttpResponse response, ReadOnlyMemory<byte> body, CancellationToken cancellationToken)
     {

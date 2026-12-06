@@ -58,6 +58,9 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
   the same shape: `ApiResponseOf{T}`, `ApiResponseOfPageOf{Item}`, `ApiErrorResponse`, ProblemDetails mode, optional 500
   (`ResponseWrapperOpenApiOptions.DocumentServerError`). Scalar: `MapResponseWrapperScalar()`,
   `ScalarOptions.WithResponseWrapperDefaults()`.
+- Core: `IResponseEnvelopeFeature` (namespace `FS.AspNetCore.ResponseWrapper.Context`), an `HttpContext` feature whose
+  `IsEnvelope` is set before the body is written when the response is an `ApiResponse<T>` envelope (composed, or
+  returned by a wrapped endpoint), so add-ons can tell it apart from a plain body shaped like one.
 - Core: `IResponseTransformer.Transform(object data, Type dataType, HttpContext context)`, a default interface method
   that receives the type the data is written as (its declared type when that type is polymorphic). ResponseWrapper calls
   it; the default forwards to `Transform(data, context)`.
@@ -198,6 +201,14 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
   `[ApiController]`, `[SkipApiResponseWrapper]`, an `ExcludedPaths` entry) whose own JSON had a root `success` and
   `metadata` got `metadata.cache` added to that object and an `X-Correlation-ID` header the miss did not have. Hits are
   refreshed only for wrapped endpoints (`ResponseWrapperEndpoints.IsWrapped`); others are replayed exactly as stored.
+- Caching: a wrapped endpoint returning a type listed in `ExcludedTypes` whose JSON had a root `success` and `metadata`
+  got that object rewritten on hits (`metadata.cache` added, `requestId`, `timestamp` and `correlationId` replaced). Only
+  entries the core reported as envelopes (`IResponseEnvelopeFeature`) are rewritten now; others are replayed as stored.
+- `EnableQueryStatistics`: a `QueryStats` count beyond `int` (for example a `long` above `int.MaxValue`), a NaN or a
+  non-numeric value turned the response into a 500; values are now clamped to the field's range and non-numeric ones
+  are `0`.
+- `Result<ApiResponse<T>>.Success(null)` (MVC and Minimal APIs) failed with a 500 because the wrapper tried to wrap the
+  envelope type; a `Result` whose declared value type is an envelope is written as is, so a `null` one is a `204`.
 - Transformation: `Partial` and `Email` masking could keep half of a surrogate pair (emoji and other non-BMP
   characters), which was written as `U+FFFD` and revealed part of the masked character; the whole character is masked.
 - Caching: with `IncludeUserAgent`, `IncludeClientIp`, `IncludeRequestSize` or `EchoedRequestHeaders`, a hit replayed

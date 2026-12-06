@@ -1,3 +1,4 @@
+using FS.AspNetCore.ResponseWrapper.Context;
 using FS.AspNetCore.ResponseWrapper.Errors;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
@@ -76,6 +77,7 @@ internal sealed class ErrorResponseWriter(
         }
 
         var envelope = await composer.ComposeErrorAsync(error, httpContext, overrides);
+        ResponseEnvelopeFeature.MarkInstalled(httpContext);
         var serializerOptions = (endpoint ?? httpContext.GetEndpoint())?.Metadata.GetMetadata<ActionDescriptor>() is not null
             ? mvcJsonOptions.Value.JsonSerializerOptions
             : null; // null: the minimal API JsonOptions.

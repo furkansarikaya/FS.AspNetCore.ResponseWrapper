@@ -1,3 +1,4 @@
+using FS.AspNetCore.ResponseWrapper.Context;
 using FS.AspNetCore.ResponseWrapper.Errors;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
@@ -60,8 +61,14 @@ internal sealed class ResultResponseWriter(
                 overrides,
                 result.ValueType,
                 _declaredTypes.KeepsDeclaredType(result.ValueType, value));
+            ResponseEnvelopeFeature.Mark(httpContext);
             await EnvelopeHttpResult.WriteAsync(httpContext, envelope, status);
             return;
+        }
+
+        if (applies && value is not null && composer.IsEnvelope(value))
+        {
+            ResponseEnvelopeFeature.Mark(httpContext); // An ApiResponse value is written as the envelope.
         }
 
         if (value is null)

@@ -1,4 +1,5 @@
 using System.Net.Mime;
+using FS.AspNetCore.ResponseWrapper.Context;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.OutputCaching;
@@ -9,13 +10,14 @@ namespace FS.AspNetCore.ResponseWrapper.Caching.Internal;
 /// <summary>
 /// Per-request state shared by <see cref="ResponseWrapperCachingMiddleware"/> (outside Output Caching) and
 /// <see cref="ResponseWrapperCachePolicy"/> (inside it). Stored as an <c>HttpContext</c> feature; its presence tells the
-/// policy that the middleware wraps Output Caching.
+/// policy that the middleware wraps Output Caching. While attached it is also the request's
+/// <see cref="IResponseEnvelopeFeature"/>, so the core's answer is recorded in the stored entry.
 /// </summary>
 internal sealed class CacheRequestState(
     HttpContext httpContext,
     DateTimeOffset requestTime,
     long startTimestamp,
-    ClientDetailsVary? clientDetails = null)
+    ClientDetailsVary? clientDetails = null) : IResponseEnvelopeFeature
 {
     /// <summary>
     /// Carries the store time of an entry from the miss that stored it to the hits that replay it. Set before the
@@ -23,8 +25,17 @@ internal sealed class CacheRequestState(
     /// </summary>
     internal const string StoredAtHeader = "X-ResponseWrapper-Stored-At";
 
+    /// <summary>
+    /// Marks a stored entry whose body is an envelope the core wrote (<see cref="IResponseEnvelopeFeature"/>); only those
+    /// are rewritten on a hit. Set before the body is written, so it is part of the header snapshot; removed before any
+    /// response is sent.
+    /// </summary>
+    internal const string EnvelopeHeader = "X-ResponseWrapper-Envelope";
+
     private readonly EnvelopeFailureSniffer _sniffer = new();
     private bool _sniffing;
+    private bool _isEnvelope;
+    private IResponseEnvelopeFeature? _priorEnvelopeFeature;
 
     public HttpContext HttpContext { get; } = httpContext;
 
@@ -63,6 +74,8 @@ internal sealed class CacheRequestState(
         var features = HttpContext.Features;
         BodyFeature = new CacheResponseBodyFeature(features.GetRequiredFeature<IHttpResponseBodyFeature>(), this);
         features.Set<IHttpResponseBodyFeature>(BodyFeature);
+        _priorEnvelopeFeature = features.Get<IResponseEnvelopeFeature>();
+        features.Set<IResponseEnvelopeFeature>(this);
         HttpContext.Response.OnStarting(static state => ((CacheRequestState)state).OnResponseStarting(), this);
     }
 
@@ -75,7 +88,34 @@ internal sealed class CacheRequestState(
         }
 
         HttpContext.Features.Set(feature.Inner);
+        HttpContext.Features.Set(_priorEnvelopeFeature);
         return feature.Inner;
+    }
+
+    /// <summary>Set by the core before it writes the body; recorded in <see cref="EnvelopeHeader"/>.</summary>
+    bool IResponseEnvelopeFeature.IsEnvelope
+    {
+        get => _isEnvelope;
+        set
+        {
+            _isEnvelope = value;
+            _priorEnvelopeFeature?.IsEnvelope = value;
+
+            var response = HttpContext.Response;
+            if (response.HasStarted)
+            {
+                return;
+            }
+
+            if (value)
+            {
+                response.Headers[EnvelopeHeader] = "1";
+            }
+            else
+            {
+                response.Headers.Remove(EnvelopeHeader);
+            }
+        }
     }
 
     public void MarkHit() => IsHit = true;
@@ -109,6 +149,7 @@ internal sealed class CacheRequestState(
     {
         var response = HttpContext.Response;
         response.Headers.Remove(StoredAtHeader);
+        response.Headers.Remove(EnvelopeHeader);
         if (ETagAdded && !IsHit && response.StatusCode != StatusCodes.Status200OK)
         {
             response.Headers.Remove(HeaderNames.ETag);

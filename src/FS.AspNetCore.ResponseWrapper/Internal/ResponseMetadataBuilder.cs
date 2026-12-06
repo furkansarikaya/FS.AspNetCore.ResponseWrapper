@@ -69,7 +69,11 @@ internal sealed class ResponseMetadataBuilder(
         return RequestTracking.IsValidApiVersion(query) ? query : _options.DefaultApiVersion;
     }
 
-    private async ValueTask<Dictionary<string, object>?> BuildAdditionalAsync(
+    /// <summary>
+    /// <c>metadata.additional</c>. Allocates nothing when there is nothing to add (no closure, no boxed enumerator of an
+    /// empty dictionary); the dictionary itself is created by the first value.
+    /// </summary>
+    private ValueTask<Dictionary<string, object>?> BuildAdditionalAsync(
         HttpContext httpContext,
         IReadOnlyDictionary<string, object>? dataMetadata,
         IResponseContext? responseContext,
@@ -77,34 +81,41 @@ internal sealed class ResponseMetadataBuilder(
     {
         Dictionary<string, object>? additional = null;
 
-        void Set(string key, object? value) => (additional ??= new(StringComparer.Ordinal))[key] = value!;
+        AddClientDetails(httpContext, ref additional);
 
-        AddClientDetails(httpContext, Set);
-
-        if (dataMetadata is not null)
+        if (dataMetadata is { Count: > 0 })
         {
             foreach (var (key, value) in dataMetadata)
             {
-                Set(key, value);
+                Set(ref additional, key, value);
             }
         }
 
-        if (responseContext is not null)
+        if (responseContext is { Metadata.Count: > 0 })
         {
             foreach (var (key, value) in responseContext.Metadata)
             {
-                Set(key, value);
+                Set(ref additional, key, value);
             }
         }
 
-        if (resultMetadata is not null)
+        if (resultMetadata is { Count: > 0 })
         {
             foreach (var (key, value) in resultMetadata)
             {
-                Set(key, value);
+                Set(ref additional, key, value);
             }
         }
 
+        return _options.MetadataProviders.Count == 0
+            ? ValueTask.FromResult(additional)
+            : AddProviderValuesAsync(httpContext, additional);
+    }
+
+    private async ValueTask<Dictionary<string, object>?> AddProviderValuesAsync(
+        HttpContext httpContext,
+        Dictionary<string, object>? additional)
+    {
         foreach (var provider in _options.MetadataProviders)
         {
             if (string.IsNullOrWhiteSpace(provider.Name))
@@ -123,7 +134,7 @@ internal sealed class ResponseMetadataBuilder(
 
                 foreach (var (key, value) in values)
                 {
-                    Set($"{provider.Name}_{key}", value);
+                    (additional ??= new(StringComparer.Ordinal))[$"{provider.Name}_{key}"] = value;
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -135,35 +146,38 @@ internal sealed class ResponseMetadataBuilder(
         return additional;
     }
 
-    private void AddClientDetails(HttpContext httpContext, Action<string, object?> set)
+    private static void Set(ref Dictionary<string, object>? additional, string key, object? value) =>
+        (additional ??= new(StringComparer.Ordinal))[key] = value!;
+
+    private void AddClientDetails(HttpContext httpContext, ref Dictionary<string, object>? additional)
     {
         var request = httpContext.Request;
 
         if (_options.IncludeRequestSize && request.ContentLength is { } length)
         {
-            set("requestSizeBytes", length);
+            Set(ref additional, "requestSizeBytes", length);
         }
 
         if (_options.IncludeUserAgent && request.Headers.UserAgent.ToString() is { Length: > 0 } userAgent)
         {
-            set("userAgent", userAgent);
+            Set(ref additional, "userAgent", userAgent);
         }
 
         if (_options.IncludeClientIp && httpContext.Connection.RemoteIpAddress is { } ip)
         {
-            set("clientIp", ip.ToString());
+            Set(ref additional, "clientIp", ip.ToString());
         }
 
         if (_options.IncludeUserName && httpContext.User.Identity?.Name is { Length: > 0 } user)
         {
-            set("user", user);
+            Set(ref additional, "user", user);
         }
 
         foreach (var header in _options.EchoedRequestHeaders)
         {
             if (request.Headers[header].ToString() is { Length: > 0 } value)
             {
-                set(header, value);
+                Set(ref additional, header, value);
             }
         }
     }
@@ -177,17 +191,37 @@ internal sealed class ResponseMetadataBuilder(
 
         return new QueryMetadata
         {
-            DatabaseQueriesCount = ToInt32(stats, "QueriesCount"),
-            DatabaseExecutionTimeMs = ToInt64(stats, "ExecutionTimeMs"),
-            CacheHits = ToInt32(stats, "CacheHits"),
-            CacheMisses = ToInt32(stats, "CacheMisses"),
+            DatabaseQueriesCount = (int)ReadNumber(stats, "QueriesCount", int.MinValue, int.MaxValue),
+            DatabaseExecutionTimeMs = ReadNumber(stats, "ExecutionTimeMs", long.MinValue, long.MaxValue),
+            CacheHits = (int)ReadNumber(stats, "CacheHits", int.MinValue, int.MaxValue),
+            CacheMisses = (int)ReadNumber(stats, "CacheMisses", int.MinValue, int.MaxValue),
             ExecutedQueries = stats.TryGetValue("ExecutedQueries", out var queries) ? queries as string[] : null,
         };
+    }
 
-        static int ToInt32(IDictionary<string, object> s, string key) =>
-            s.TryGetValue(key, out var v) && v is IConvertible c ? c.ToInt32(CultureInfo.InvariantCulture) : 0;
+    /// <summary>
+    /// A statistics entry as a whole number: missing, non-numeric or NaN entries are 0, values beyond
+    /// [<paramref name="min"/>, <paramref name="max"/>] are clamped. Diagnostics never fail the response.
+    /// </summary>
+    private static long ReadNumber(IDictionary<string, object> stats, string key, long min, long max)
+    {
+        if (!stats.TryGetValue(key, out var value) || value is not IConvertible number)
+        {
+            return 0;
+        }
 
-        static long ToInt64(IDictionary<string, object> s, string key) =>
-            s.TryGetValue(key, out var v) && v is IConvertible c ? c.ToInt64(CultureInfo.InvariantCulture) : 0;
+        try
+        {
+            return Math.Clamp(number.ToInt64(CultureInfo.InvariantCulture), min, max);
+        }
+        catch (OverflowException)
+        {
+            var approximate = number.ToDouble(CultureInfo.InvariantCulture);
+            return double.IsNaN(approximate) ? 0 : approximate > 0 ? max : min;
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidCastException)
+        {
+            return 0;
+        }
     }
 }

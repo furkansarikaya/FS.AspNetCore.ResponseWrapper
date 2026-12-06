@@ -138,6 +138,21 @@ public sealed class ErrorPathsController(IResponseContext responseContext) : Con
     [HttpGet("result/no-value")]
     public Result ResultNoValue() => Result.Success().WithMessage("Deleted");
 
+    [HttpGet("result/not-found-with-metadata")]
+    public Result<UserDto> ResultNotFoundWithMetadata() =>
+        Result<UserDto>.Failure(Error.NotFound("User 9 does not exist", "USER_NOT_FOUND"))
+            .WithMetadata("retryable", false)
+            .WithMetadata("code", "IGNORED");
+
+    [HttpGet("problem-object-without-status")]
+    public ObjectResult ProblemObjectWithoutStatus() => new(new ProblemDetails { Status = 409, Title = "Locked" });
+
+    [HttpGet("not-found-envelope")]
+    public IActionResult NotFoundEnvelope() => NotFound(Models.ApiResponse<UserDto>.ErrorResult("own envelope"));
+
+    [HttpGet("result/null-envelope")]
+    public Result<Models.ApiResponse<UserDto>?> ResultNullEnvelope() => Result<Models.ApiResponse<UserDto>?>.Success(null);
+
     [HttpGet("result/overrides-context")]
     public Result<UserDto> ResultOverridesContext()
     {

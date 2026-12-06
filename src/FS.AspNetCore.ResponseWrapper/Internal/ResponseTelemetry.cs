@@ -16,11 +16,15 @@ internal static class ResponseTelemetry
     internal const string ErrorTypeTag = "error.type";
     internal const string ErrorCodeTag = "responsewrapper.error.code";
 
+    // Boxed once: Activity.SetTag takes object, and a bool would be boxed on every sampled request.
+    private static readonly object True = true;
+    private static readonly object False = false;
+
     public static void RecordSuccess(HttpContext httpContext, ResponseWrapperOptions options)
     {
         if (options.EnableTelemetryTags && ServerActivity(httpContext) is { } activity)
         {
-            activity.SetTag(SuccessTag, true);
+            activity.SetTag(SuccessTag, True);
         }
     }
 
@@ -33,7 +37,7 @@ internal static class ResponseTelemetry
 
         if (ServerActivity(httpContext) is { } activity)
         {
-            activity.SetTag(SuccessTag, false);
+            activity.SetTag(SuccessTag, False);
             activity.SetTag(ErrorTypeTag, error.ErrorType);
             activity.SetTag(ErrorCodeTag, error.Code);
         }

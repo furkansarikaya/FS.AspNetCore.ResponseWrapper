@@ -322,4 +322,61 @@ public sealed class ResultTests
 
         text.ShouldBe("ok");
     }
+
+    [Fact]
+    public void NonGenericWithStatusCode_Success_IsExposed()
+    {
+        var result = Result.Success().WithStatusCode("DELETED").WithHttpStatus(202);
+
+        result.StatusCode.ShouldBe("DELETED");
+        result.HttpStatus.ShouldBe(202);
+    }
+
+    [Fact]
+    public void NonGenericImplicitConversion_FromError_KeepsTheError()
+    {
+        var error = Error.NotFound("missing");
+
+        Result result = error;
+
+        result.Error.ShouldBeSameAs(error);
+    }
+
+    [Fact]
+    public void NonGenericMatch_Failure_InvokesFailureBranch()
+    {
+        Result result = Error.Conflict("taken");
+
+        var text = result.Match(() => "ok", e => e.Message!);
+
+        text.ShouldBe("taken");
+    }
+
+    [Fact]
+    public void NonGenericMap_Failure_PropagatesErrorAndMetadata()
+    {
+        var result = Result.Failure(Error.NotFound("missing")).WithMetadata("step", 1);
+
+        var mapped = result.Map(() => 5);
+
+        mapped.IsFailure.ShouldBeTrue();
+        mapped.Error.Message.ShouldBe("missing");
+        mapped.Metadata["step"].ShouldBe(1);
+    }
+
+    [Fact]
+    public void NonGenericBindOfT_Failure_PropagatesErrorWithoutCallingNext()
+    {
+        var called = false;
+        var result = Result.Failure(Error.NotFound("missing"));
+
+        var bound = result.Bind(() =>
+        {
+            called = true;
+            return Result<int>.Success(1);
+        });
+
+        called.ShouldBeFalse();
+        bound.Error.Message.ShouldBe("missing");
+    }
 }

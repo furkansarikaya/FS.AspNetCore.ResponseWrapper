@@ -979,6 +979,17 @@ public sealed class MinimalApiTests
     }
 
     [Fact]
+    public async Task ResultOfEnvelopeType_NullValue_Returns204InsteadOf500()
+    {
+        await using var app = await StartPlainAsync(e => e.MapGet("/null-envelope", () => Result<ApiResponse<UserDto>?>.Success(null)));
+
+        var response = await app.GetAsync("/null-envelope");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        response.Body.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task ResultWithoutFilter_WrapSuccessResponsesDisabledAndNoValue_Returns204()
     {
         await using var app = await StartPlainAsync(

@@ -38,6 +38,36 @@ public sealed class CacheHitTests
     }
 
     [Fact]
+    public async Task Get_WrappedActionReturningExcludedTypeShapedLikeEnvelope_HitIsReplayedUnchanged()
+    {
+        await using var app = await CachingTestApp.StartAsync(
+            configureServices: services => services.Configure<Models.ResponseWrapperOptions>(o => o.ExcludedTypes = [.. o.ExcludedTypes, typeof(EnvelopeShapedReport)]));
+        var miss = await app.GetAsync("/api/cached/excluded-report", r => r.WithCorrelationId("corr-1"));
+        app.Time.Advance(TimeSpan.FromSeconds(3));
+
+        var hit = await app.GetAsync("/api/cached/excluded-report", r => r.WithCorrelationId("corr-2"));
+
+        app.Calls.Count.ShouldBe(1);
+        miss.Body.ShouldBe("""{"success":true,"calls":1,"metadata":{"requestId":"report-request","timestamp":"report-time"}}""");
+        hit.Body.ShouldBe(miss.Body);
+        hit.Header("X-Correlation-ID").ShouldBe("corr-2");
+        hit.Header("X-ResponseWrapper-Envelope").ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Get_CacheHit_DoesNotExposeInternalEnvelopeHeader()
+    {
+        await using var app = await CachingTestApp.StartAsync();
+        var miss = await app.GetAsync("/api/cached/products");
+
+        var hit = await app.GetAsync("/api/cached/products");
+
+        miss.Header("X-ResponseWrapper-Envelope").ShouldBeNull();
+        hit.Header("X-ResponseWrapper-Envelope").ShouldBeNull();
+        hit.Metadata.GetProperty("cache").GetProperty("hit").GetBoolean().ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Get_CacheHit_RefreshesRequestIdAndTimestamp()
     {
         await using var app = await CachingTestApp.StartAsync();
@@ -220,6 +250,19 @@ public sealed class CacheHitTests
 
         app.Calls.Count.ShouldBe(1);
         hit.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Head_WrappedEndpointHit_GetsFreshCorrelationIdWithoutMarkerHeader()
+    {
+        await using var app = await CachingTestApp.StartAsync();
+        await app.SendAsync(HttpMethod.Head, "/minimal/head-wrapped", r => r.WithCorrelationId("corr-1"));
+
+        var hit = await app.SendAsync(HttpMethod.Head, "/minimal/head-wrapped", r => r.WithCorrelationId("corr-2"));
+
+        app.Calls.Count.ShouldBe(1);
+        hit.Header("X-Correlation-ID").ShouldBe("corr-2");
+        hit.Header("X-ResponseWrapper-Envelope").ShouldBeNull();
     }
 
     [Fact]

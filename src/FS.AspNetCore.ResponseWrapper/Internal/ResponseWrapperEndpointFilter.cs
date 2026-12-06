@@ -1,4 +1,5 @@
 using System.Reflection;
+using FS.AspNetCore.ResponseWrapper.Context;
 using FS.AspNetCore.ResponseWrapper.Errors;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
@@ -51,7 +52,7 @@ internal sealed class ResponseWrapperEndpointFilter(
             return result;
         }
 
-        return result switch
+        var written = result switch
         {
             null => _options.WrapSuccessResponses ? TypedResults.NoContent() : null,
             Filters.ISpecialResult => result, // The result owns its response.
@@ -60,7 +61,26 @@ internal sealed class ResponseWrapperEndpointFilter(
             IResult httpResult => await WrapHttpResultAsync(httpResult, httpContext),
             _ => await WrapValueAsync(result, httpContext, returnType),
         };
+
+        if (WritesEnvelope(written))
+        {
+            ResponseEnvelopeFeature.Mark(httpContext);
+        }
+
+        return written;
     }
+
+    /// <summary>
+    /// Whether the handler's (possibly wrapped) result writes an <see cref="ApiResponse{T}"/>: one composed here or one the
+    /// handler returned. <c>Result</c> marks its own response when it is written.
+    /// </summary>
+    private bool WritesEnvelope(object? written) => written switch
+    {
+        null or Filters.ISpecialResult or IResultEnvelope or ErrorHttpResult => false,
+        EnvelopeHttpResult => true,
+        IResult httpResult => (HttpResultReader.Unwrap(httpResult) as IValueHttpResult)?.Value is { } value && composer.IsEnvelope(value),
+        _ => composer.IsEnvelope(written),
+    };
 
     /// <summary>
     /// The type a handler declares for the value it returns: <c>T</c> of <c>Task&lt;T&gt;</c> / <c>ValueTask&lt;T&gt;</c>,

@@ -180,6 +180,10 @@ public static class MinimalEndpoints
         app.MapMethods("/minimal/head", [HttpMethods.Get, HttpMethods.Head], (CallCounter calls) => new Item(calls.Increment(), "head"))
             .CacheOutput(ResponseWrapperCaching.PolicyName);
 
+        app.MapMethods("/minimal/head-wrapped", [HttpMethods.Get, HttpMethods.Head], (CallCounter calls) => new Item(calls.Increment(), "head"))
+            .WithResponseWrapper()
+            .CacheOutput(ResponseWrapperCaching.PolicyName);
+
         // Not an envelope, but has a top-level "metadata" object of its own.
         app.MapGet("/minimal/own-metadata", (CallCounter calls) => new
             {
@@ -195,6 +199,11 @@ public static class MinimalEndpoints
                 Calls = calls.Increment(),
                 Metadata = new { RequestId = "user-request", Timestamp = "user-time" },
             })
+            .CacheOutput(ResponseWrapperCaching.PolicyName);
+
+        // Wrapped endpoint, but tests list EnvelopeShapedReport in ExcludedTypes: written as plain JSON.
+        app.MapGet("/minimal/excluded-report", (CallCounter calls) => EnvelopeShapedReport.Create(calls.Increment()))
+            .WithResponseWrapper()
             .CacheOutput(ResponseWrapperCaching.PolicyName);
 
         app.MapGet("/minimal/text", (CallCounter calls) => $"text {calls.Increment()}")

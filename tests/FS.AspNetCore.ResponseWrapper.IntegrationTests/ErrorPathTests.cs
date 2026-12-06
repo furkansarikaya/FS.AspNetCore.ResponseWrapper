@@ -446,6 +446,17 @@ public sealed class ErrorPathTests
     }
 
     [Fact]
+    public async Task ResultOfEnvelopeType_NullValue_Returns204InsteadOf500()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/result/null-envelope");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        response.Body.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task ResultWithoutValue_ReturnsEnvelopeWithNullData()
     {
         await using var app = await TestApp.StartAsync();
@@ -579,6 +590,44 @@ public sealed class ErrorPathTests
         response.MediaType.ShouldBe("application/problem+json");
         response.Json.GetProperty("title").GetString().ShouldBe("User 7 was not found");
         response.Json.GetProperty("code").GetString().ShouldBe("USER_NOT_FOUND");
+    }
+
+    [Fact]
+    public async Task ProblemDetailsFormat_ResultFailureWithMetadata_AddsTopLevelMembersWithoutOverriding()
+    {
+        await using var app = await StartProblemDetailsAppAsync();
+
+        var response = await app.GetAsync($"{Base}/result/not-found-with-metadata");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        response.Json.GetProperty("retryable").GetBoolean().ShouldBeFalse();
+        response.Json.GetProperty("code").GetString().ShouldBe("USER_NOT_FOUND");
+        response.Json.GetProperty("title").GetString().ShouldBe("User 9 does not exist");
+    }
+
+    [Fact]
+    public async Task ObjectResultWithProblemDetailsAndNoStatus_BecomesErrorEnvelopeWithProblemStatus()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/problem-object-without-status");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        response.Json.GetProperty("success").GetBoolean().ShouldBeFalse();
+        response.Json.GetProperty("message").GetString().ShouldBe("Locked");
+    }
+
+    [Fact]
+    public async Task ErrorResultWithEnvelopeBody_IsWrittenUnchanged()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/not-found-envelope");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        response.Json.GetProperty("success").GetBoolean().ShouldBeFalse();
+        response.Json.GetProperty("errors")[0].GetString().ShouldBe("own envelope");
+        response.Json.TryGetProperty("metadata", out _).ShouldBeFalse();
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using FS.AspNetCore.ResponseWrapper.Context;
 using FS.AspNetCore.ResponseWrapper.Errors;
 using FS.AspNetCore.ResponseWrapper.Internal;
 using FS.AspNetCore.ResponseWrapper.Models;
@@ -49,9 +50,10 @@ internal sealed class ApiResponseWrapperFilter(
 
     public async Task OnResultExecutionAsync(ResultExecutingContext context, ResultExecutionDelegate next)
     {
+        var applies = AppliesTo(context);
         if (context.Result is HttpResultActionResult httpResult)
         {
-            context.Result = FromHttpResult(context, httpResult);
+            context.Result = FromHttpResult(context, httpResult, applies);
         }
 
         if (context.Result is ISpecialResult)
@@ -60,16 +62,16 @@ internal sealed class ApiResponseWrapperFilter(
         }
         else if (context.Result is ObjectResult { Value: IResultEnvelope result } resultObject)
         {
-            await ApplyResultAsync(context, resultObject, result);
+            await ApplyResultAsync(context, resultObject, result, applies);
         }
         else if (ErrorStatusOf(context.Result) is { } status)
         {
-            if (_options.WrapErrorResponses && AppliesTo(context))
+            if (_options.WrapErrorResponses && applies)
             {
                 await ApplyErrorResultAsync(context, status);
             }
         }
-        else if (ShouldWrapSuccess(context, out var objectResult, out var value))
+        else if (ShouldWrapSuccess(context, applies, out var objectResult, out var value))
         {
             var declaredType = objectResult.DeclaredType;
             var envelope = await composer.ComposeSuccessAsync(
@@ -81,7 +83,29 @@ internal sealed class ApiResponseWrapperFilter(
             objectResult.DeclaredType = envelope.GetType();
         }
 
+        if (applies && WritesEnvelope(context.Result))
+        {
+            ResponseEnvelopeFeature.Mark(context.HttpContext);
+        }
+
         await next();
+    }
+
+    /// <summary>
+    /// Whether <paramref name="result"/> writes an <see cref="ApiResponse{T}"/>: one composed above or one the action
+    /// returned. Plain values (excluded types included), files and ProblemDetails do not.
+    /// </summary>
+    private bool WritesEnvelope(IActionResult result)
+    {
+        var body = result switch
+        {
+            ISpecialResult => null,
+            ObjectResult objectResult => objectResult.Value,
+            HttpResultActionResult httpResult => (HttpResultReader.Unwrap(httpResult.Result) as IValueHttpResult)?.Value,
+            _ => null,
+        };
+
+        return body is not null && composer.IsEnvelope(body);
     }
 
     /// <summary>
@@ -90,10 +114,10 @@ internal sealed class ApiResponseWrapperFilter(
     /// result's status, declared value type and <c>Location</c>; anything else (files, text, redirects, no value, a
     /// response that is not wrapped) is executed unchanged.
     /// </summary>
-    private IActionResult FromHttpResult(ResultExecutingContext context, HttpResultActionResult httpResult)
+    private IActionResult FromHttpResult(ResultExecutingContext context, HttpResultActionResult httpResult, bool applies)
     {
         var result = HttpResultReader.Unwrap(httpResult.Result);
-        if (result is ISpecialResult || !AppliesTo(context))
+        if (result is ISpecialResult || !applies)
         {
             return httpResult;
         }
@@ -143,7 +167,11 @@ internal sealed class ApiResponseWrapperFilter(
     }
 
     /// <summary>A <c>Result</c> is always unwrapped: it is never serialized as itself.</summary>
-    private async Task ApplyResultAsync(ResultExecutingContext context, ObjectResult objectResult, IResultEnvelope result)
+    private async Task ApplyResultAsync(
+        ResultExecutingContext context,
+        ObjectResult objectResult,
+        IResultEnvelope result,
+        bool applies)
     {
         var overrides = result.Overrides;
         if (result.Error is { } failure)
@@ -151,7 +179,7 @@ internal sealed class ApiResponseWrapperFilter(
             var error = registry.Describe(failure);
             Log.ErrorResult(logger, context.HttpContext.TraceIdentifier, error.HttpStatus, error.Code);
 
-            var wrap = _options.WrapErrorResponses && AppliesTo(context);
+            var wrap = _options.WrapErrorResponses && applies;
             if (wrap && _options.ErrorFormat == ErrorResponseFormat.Envelope)
             {
                 context.Result = await CreateErrorEnvelopeResultAsync(context.HttpContext, error, overrides, data: null);
@@ -166,7 +194,7 @@ internal sealed class ApiResponseWrapperFilter(
         }
 
         var value = result.HasValue ? result.Value : null;
-        if (_options.WrapSuccessResponses && AppliesTo(context) && !composer.IsWrittenAsIs(value, result.ValueType))
+        if (_options.WrapSuccessResponses && applies && !composer.IsWrittenAsIs(value, result.ValueType))
         {
             var envelope = await composer.ComposeSuccessAsync(
                 value,
@@ -230,7 +258,7 @@ internal sealed class ApiResponseWrapperFilter(
         _ => null,
     };
 
-    private bool ShouldWrapSuccess(ResultExecutingContext context, out ObjectResult objectResult, out object value)
+    private bool ShouldWrapSuccess(ResultExecutingContext context, bool applies, out ObjectResult objectResult, out object value)
     {
         objectResult = null!;
         value = null!;
@@ -240,7 +268,7 @@ internal sealed class ApiResponseWrapperFilter(
         }
 
         // A returned Stream is written by MVC's stream formatter as the raw body; it has no JSON form to wrap.
-        if (resultValue is ProblemDetails or Stream || !AppliesTo(context))
+        if (resultValue is ProblemDetails or Stream || !applies)
         {
             return false;
         }

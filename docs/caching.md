@@ -167,11 +167,14 @@ X-Correlation-ID: abc-456
   `SetVaryByQuery(...)`, `SetVaryByRouteValue(...)`, `VaryByValue(...)` and `VaryByUser` work the same way. Values
   that must be fresh on every response (a server time, a counter) belong in an `IResponseEnricher` only on endpoints
   that are not cached.
-- Only envelopes of wrapped endpoints are refreshed. A hit of an endpoint the wrapper does not wrap (no
-  `.WithResponseWrapper()`, a controller without `[ApiController]`, `[SkipApiResponseWrapper]`, an `ExcludedPaths`
-  entry) is replayed exactly as stored, without an `X-Correlation-ID` header, even when its JSON has a root `success`
-  and `metadata` of its own. A minimal endpoint returning `Result<T>` counts as wrapped. Responses of wrapped endpoints
-  that are not JSON envelopes (a file, text) are replayed unchanged too.
+- Only envelopes the wrapper wrote are refreshed: the core reports them through `IResponseEnvelopeFeature` when the
+  entry is stored. A hit of an endpoint the wrapper does not wrap (no `.WithResponseWrapper()`, a controller without
+  `[ApiController]`, `[SkipApiResponseWrapper]`, an `ExcludedPaths` entry) is replayed exactly as stored, without an
+  `X-Correlation-ID` header, even when its JSON has a root `success` and `metadata` of its own. So is a value of a
+  wrapped endpoint whose type is in `ExcludedTypes`, and any other body a wrapped endpoint writes without an envelope
+  (a file, text); those get the current request's `X-Correlation-ID` header, as their miss did. A minimal endpoint
+  returning `Result<T>` counts as wrapped, and an `ApiResponse<T>` an endpoint returns is refreshed like one the wrapper
+  composed.
 
 ## What is never cached
 

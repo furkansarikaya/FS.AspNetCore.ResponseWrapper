@@ -9,6 +9,17 @@ public sealed record Product(int Calls, string Name, string Note, decimal Price)
 
 public sealed record UserView(int Calls, string? User);
 
+/// <summary>
+/// A type an application lists in <c>ExcludedTypes</c> whose JSON looks like an envelope: a root <c>success</c> and a
+/// root <c>metadata</c> object of its own.
+/// </summary>
+public sealed record EnvelopeShapedReport(bool Success, int Calls, EnvelopeShapedReport.Info Metadata)
+{
+    public sealed record Info(string RequestId, string Timestamp);
+
+    public static EnvelopeShapedReport Create(int calls) => new(true, calls, new Info("report-request", "report-time"));
+}
+
 [ApiController]
 [Route("api/cached")]
 [OutputCache(PolicyName = ResponseWrapperCaching.PolicyName)]
@@ -52,6 +63,9 @@ public sealed class CachedController(CallCounter calls, TimeProvider time) : Con
         Response.Headers.CacheControl = "no-store";
         return new Product(calls.Increment(), "NoStore", "", 0m);
     }
+
+    [HttpGet("excluded-report")]
+    public EnvelopeShapedReport ExcludedReport() => EnvelopeShapedReport.Create(calls.Increment());
 
     [HttpGet("me")]
     public UserView Me() => new(calls.Increment(), User.Identity?.Name);
