@@ -49,7 +49,7 @@ internal sealed class EnvelopeComposer(
         Type? declaredType = null)
     {
         var responseContext = httpContext.RequestServices.GetService<IResponseContext>();
-        var data = value is null ? null : ApplyTransformers(value, httpContext);
+        var data = value is null ? null : ApplyTransformers(value, httpContext, ResponseTransformerStage.BeforePagination);
 
         PaginationMetadata? pagination = null;
         if (data is not null
@@ -58,6 +58,11 @@ internal sealed class EnvelopeComposer(
         {
             data = pageData;
             pagination = pageMetadata;
+        }
+
+        if (data is not null)
+        {
+            data = ApplyTransformers(data, httpContext, ResponseTransformerStage.AfterPagination);
         }
 
         var parts = new EnvelopeParts(
@@ -113,11 +118,11 @@ internal sealed class EnvelopeComposer(
         return GetPlan(data?.GetType() ?? typeof(object)).Create(parts);
     }
 
-    private object ApplyTransformers(object data, HttpContext httpContext)
+    private object ApplyTransformers(object data, HttpContext httpContext, ResponseTransformerStage stage)
     {
         foreach (var transformer in _options.ResponseTransformers)
         {
-            if (transformer.CanTransform(data.GetType()))
+            if (transformer.Stage == stage && transformer.CanTransform(data.GetType()))
             {
                 data = transformer.Transform(data, httpContext);
             }

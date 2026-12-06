@@ -1,16 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>All-in-one meta package for FS.AspNetCore.ResponseWrapper with all enterprise extensions. Includes OpenAPI (Swashbuckle, NSwag, Scalar), OpenTelemetry, Caching, and Transformation features with preset configurations.</Description>
-    <PackageTags>aspnetcore;response-wrapper;enterprise;openapi;opentelemetry;caching;transformation;all-in-one;meta-package</PackageTags>
+    <Description>Thin meta package for FS.AspNetCore.ResponseWrapper: one call (AddResponseWrapperDefaults) registers the core wrapper plus Transformation (masking, field selection) and Caching according to a preset (Minimal, Standard, Full), and one call (UseResponseWrapperDefaults) adds the exception handler and caching middleware in the right order. No OpenAPI UI, exporters or Redis dependencies.</Description>
+    <PackageTags>aspnetcore;response-wrapper;presets;meta-package;caching;transformation;masking</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../FS.AspNetCore.ResponseWrapper/FS.AspNetCore.ResponseWrapper.csproj" />
-    <ProjectReference Include="../FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle/FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle.csproj" />
-    <ProjectReference Include="../FS.AspNetCore.ResponseWrapper.OpenApi.NSwag/FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.csproj" />
-    <ProjectReference Include="../FS.AspNetCore.ResponseWrapper.OpenApi.Scalar/FS.AspNetCore.ResponseWrapper.OpenApi.Scalar.csproj" />
-    <ProjectReference Include="../FS.AspNetCore.ResponseWrapper.OpenTelemetry/FS.AspNetCore.ResponseWrapper.OpenTelemetry.csproj" />
     <ProjectReference Include="../FS.AspNetCore.ResponseWrapper.Caching/FS.AspNetCore.ResponseWrapper.Caching.csproj" />
     <ProjectReference Include="../FS.AspNetCore.ResponseWrapper.Transformation/FS.AspNetCore.ResponseWrapper.Transformation.csproj" />
   </ItemGroup>

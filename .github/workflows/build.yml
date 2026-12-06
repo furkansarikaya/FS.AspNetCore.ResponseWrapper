@@ -41,12 +41,12 @@ jobs:
 
       # Gates follow Google's coverage guidance (testing.googleblog.com/2020/08/code-coverage-best-practices.html):
       # a project-wide floor plus per-change coverage, which keeps the floor from eroding.
-      # Only packages that have a test project are measured (see tests/coverage.runsettings).
-      # The line/branch floors are the measured values and are raised towards 90/85 as tests land.
+      # Every shipped package is measured (see tests/coverage.runsettings). Branch coverage is gated lower because
+      # async state machines add compiler-generated branches that tests cannot reach.
       - name: Coverage gates
         run: >-
           python3 tests/coverage_report.py artifacts/test/*/release/coverage.cobertura.xml --files
-          --min-line 79 --min-branch 69
+          --min-line 90 --min-branch 85
           ${{ github.event_name == 'pull_request' && format('--diff-base origin/{0} --min-diff-line 90', github.base_ref) || '' }}
           --summary "$GITHUB_STEP_SUMMARY"
 

@@ -1,49 +1,57 @@
-using FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Models;
 using FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Processors;
+using Microsoft.Extensions.DependencyInjection;
 using NSwag.Generation.AspNetCore;
 
 namespace FS.AspNetCore.ResponseWrapper.OpenApi.NSwag;
 
-/// <summary>
-/// Extension methods for configuring NSwag OpenAPI integration with Response Wrapper
-/// </summary>
+/// <summary>Registration of the ResponseWrapper NSwag integration.</summary>
 public static class DependencyInjection
 {
     /// <summary>
-    /// Adds Response Wrapper integration to NSwag OpenAPI documentation
+    /// Configures the NSwag integration (<see cref="ResponseWrapperOpenApiOptions"/>). Safe to call more than once:
+    /// every call adds its configuration to the same options. Pair it with
+    /// <see cref="AddResponseWrapper(AspNetCoreOpenApiDocumentGeneratorSettings, IServiceProvider)"/> inside
+    /// <c>AddOpenApiDocument((settings, services) =&gt; ...)</c>.
     /// </summary>
-    /// <param name="settings">NSwag OpenAPI document settings</param>
-    /// <param name="configureOptions">Optional configuration for Response Wrapper OpenAPI integration</param>
-    /// <returns>The same AspNetCoreOpenApiDocumentGeneratorSettings instance for method chaining</returns>
-    public static AspNetCoreOpenApiDocumentGeneratorSettings AddResponseWrapper(
-        this AspNetCoreOpenApiDocumentGeneratorSettings settings,
-        Action<OpenApiResponseWrapperOptions>? configureOptions = null)
+    /// <param name="services">The service collection.</param>
+    /// <param name="configure">Optional configuration.</param>
+    /// <returns>The same <paramref name="services"/>.</returns>
+    public static IServiceCollection AddResponseWrapperNSwag(
+        this IServiceCollection services,
+        Action<ResponseWrapperOpenApiOptions>? configure = null)
     {
-        var wrapperOptions = new OpenApiResponseWrapperOptions();
-        configureOptions?.Invoke(wrapperOptions);
+        ArgumentNullException.ThrowIfNull(services);
 
-        // Add operation processor to wrap responses
-        settings.OperationProcessors.Add(new ResponseWrapperOperationProcessor(wrapperOptions));
+        var options = services.AddOptions<ResponseWrapperOpenApiOptions>();
+        if (configure is not null)
+        {
+            options.Configure(configure);
+        }
 
-        return settings;
+        return services;
     }
 
     /// <summary>
-    /// Configures NSwag to automatically document all responses as wrapped with ApiResponse
+    /// Documents the ResponseWrapper envelope in the NSwag document built from <paramref name="settings"/>.
+    /// Call it from the <c>(settings, services)</c> overload of <c>AddOpenApiDocument</c>; the application's
+    /// <c>ResponseWrapperOptions</c> are read from <paramref name="services"/> while the document is generated.
+    /// Adding it twice to the same settings has no extra effect.
     /// </summary>
-    /// <param name="settings">NSwag OpenAPI document settings</param>
-    /// <param name="includeErrorExamples">Whether to include error response examples (400, 401, 500)</param>
-    /// <param name="includeMetadata">Whether to include metadata schema in responses</param>
-    /// <returns>The same AspNetCoreOpenApiDocumentGeneratorSettings instance for method chaining</returns>
+    /// <param name="settings">The document generator settings.</param>
+    /// <param name="services">The application's service provider, as passed to <c>AddOpenApiDocument</c>.</param>
+    /// <returns>The same <paramref name="settings"/>.</returns>
     public static AspNetCoreOpenApiDocumentGeneratorSettings AddResponseWrapper(
         this AspNetCoreOpenApiDocumentGeneratorSettings settings,
-        bool includeErrorExamples = true,
-        bool includeMetadata = true)
+        IServiceProvider services)
     {
-        return settings.AddResponseWrapper(opts =>
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(services);
+
+        if (!settings.OperationProcessors.Any(p => p is ResponseWrapperOperationProcessor))
         {
-            opts.IncludeErrorExamples = includeErrorExamples;
-            opts.IncludeMetadataSchema = includeMetadata;
-        });
+            settings.OperationProcessors.Add(new ResponseWrapperOperationProcessor(services));
+        }
+
+        return settings;
     }
 }

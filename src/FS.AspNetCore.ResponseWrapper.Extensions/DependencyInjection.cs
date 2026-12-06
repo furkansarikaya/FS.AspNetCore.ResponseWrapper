@@ -1,249 +1,112 @@
-using FS.AspNetCore.ResponseWrapper;
 using FS.AspNetCore.ResponseWrapper.Caching;
-using FS.AspNetCore.ResponseWrapper.Caching.Middleware;
-using FS.AspNetCore.ResponseWrapper.Extensions.Models;
-using FS.AspNetCore.ResponseWrapper.Extensions.Presets;
-using FS.AspNetCore.ResponseWrapper.OpenTelemetry;
-using FS.AspNetCore.ResponseWrapper.OpenTelemetry.Middleware;
 using FS.AspNetCore.ResponseWrapper.Transformation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
-using Swashbuckle.AspNetCore.SwaggerGen;
 
 namespace FS.AspNetCore.ResponseWrapper.Extensions;
 
-/// <summary>
-/// Unified extension methods for configuring all ResponseWrapper extensions
-/// </summary>
+/// <summary>One-call setup of ResponseWrapper with its optional add-ons.</summary>
 public static class DependencyInjection
 {
-    /// <summary>
-    /// Adds ResponseWrapper with all enterprise extensions using a preset configuration
-    /// </summary>
-    /// <param name="services">Service collection</param>
-    /// <param name="preset">Preset configuration type</param>
-    /// <param name="serviceName">Service name for telemetry (optional)</param>
-    /// <returns>The same IServiceCollection instance for method chaining</returns>
-    public static IServiceCollection AddResponseWrapperWithPreset(
-        this IServiceCollection services,
-        PresetType preset = PresetType.Standard,
-        string? serviceName = null)
-    {
-        // Add core ResponseWrapper
-        services.AddResponseWrapper();
-
-        // Apply preset configuration
-        services.ApplyPreset(preset, serviceName);
-
-        return services;
-    }
+    private const string PipelineMarkerKey = "FS.AspNetCore.ResponseWrapper.Extensions.PipelineConfigured";
 
     /// <summary>
-    /// Adds ResponseWrapper with full enterprise stack
+    /// Registers the core wrapper and the add-ons the <paramref name="preset"/> selects: Minimal = core only,
+    /// Standard = core + <c>[Mask]</c> masking, Full = Standard + <c>?fields=</c> field selection + the output caching policy.
+    /// Pair it with <see cref="UseResponseWrapperDefaults"/>. Safe to call more than once: every call adds its
+    /// configuration and enables what it selects; nothing is registered twice and nothing is disabled.
     /// </summary>
-    /// <param name="services">Service collection</param>
-    /// <param name="serviceName">Service name for telemetry</param>
-    /// <param name="redisConfiguration">Redis connection string (optional, uses memory cache if null)</param>
-    /// <param name="enableSwashbuckle">Enable Swashbuckle OpenAPI integration</param>
-    /// <param name="enableNSwag">Enable NSwag OpenAPI integration</param>
-    /// <param name="enableScalar">Enable Scalar OpenAPI integration</param>
-    /// <returns>The same IServiceCollection instance for method chaining</returns>
-    public static IServiceCollection AddResponseWrapperEnterprise(
-        this IServiceCollection services,
-        string serviceName = "EnterpriseService",
-        string? redisConfiguration = null,
-        bool enableSwashbuckle = true,
-        bool enableNSwag = false,
-        bool enableScalar = false)
-    {
-        // Add core ResponseWrapper
-        services.AddResponseWrapper();
-
-        // Add caching
-        if (redisConfiguration != null)
-        {
-            services.AddResponseWrapperRedisCache(
-                redisConfiguration,
-                cacheDurationSeconds: 600,
-                enableETag: true
-            );
-        }
-        else
-        {
-            services.AddResponseWrapperMemoryCache(
-                cacheDurationSeconds: 600,
-                enableETag: true
-            );
-        }
-
-        // Add transformation
-        services.AddResponseWrapperTransformation(opts =>
-        {
-            opts.EnableDataMasking = true;
-            opts.EnableFieldSelection = true;
-            opts.AutoMaskEmails = true;
-            opts.AutoMaskPhoneNumbers = true;
-            opts.AutoMaskCreditCards = true;
-        });
-
-        // Add telemetry
-        services.AddResponseWrapperOpenTelemetryWithExporters(
-            serviceName: serviceName,
-            useConsoleExporter: false,
-            useOtlpExporter: true
-        );
-
-        // Note: OpenAPI integration is done via SwaggerGen configuration
-        // Users need to call AddSwaggerGen with AddResponseWrapper() separately
-
-        return services;
-    }
-
-    /// <summary>
-    /// Adds ResponseWrapper with GDPR compliant configuration
-    /// </summary>
-    /// <param name="services">Service collection</param>
-    /// <param name="serviceName">Service name for telemetry</param>
-    /// <returns>The same IServiceCollection instance for method chaining</returns>
-    public static IServiceCollection AddResponseWrapperGDPR(
-        this IServiceCollection services,
-        string serviceName = "GDPRService")
-    {
-        services.AddResponseWrapper();
-        services.ApplyPreset(PresetType.GDPRCompliant, serviceName);
-        return services;
-    }
-
-    /// <summary>
-    /// Adds ResponseWrapper with performance-optimized configuration
-    /// </summary>
-    /// <param name="services">Service collection</param>
-    /// <param name="redisConfiguration">Redis connection string for distributed caching</param>
-    /// <param name="cacheDurationSeconds">Cache duration in seconds</param>
-    /// <returns>The same IServiceCollection instance for method chaining</returns>
-    public static IServiceCollection AddResponseWrapperPerformance(
-        this IServiceCollection services,
-        string? redisConfiguration = null,
-        int cacheDurationSeconds = 1800)
-    {
-        services.AddResponseWrapper();
-
-        if (redisConfiguration != null)
-        {
-            services.AddResponseWrapperRedisCache(
-                redisConfiguration,
-                cacheDurationSeconds,
-                enableETag: true
-            );
-        }
-        else
-        {
-            services.AddResponseWrapperMemoryCache(
-                cacheDurationSeconds,
-                enableETag: true
-            );
-        }
-
-        services.AddResponseWrapperFieldSelection();
-        services.AddResponseWrapperOpenTelemetry("PerformanceService");
-
-        return services;
-    }
-
-    /// <summary>
-    /// Configures ResponseWrapper middleware pipeline with all extensions
-    /// </summary>
-    /// <param name="app">Application builder</param>
-    /// <param name="useCache">Enable caching middleware</param>
-    /// <param name="useTelemetry">Enable telemetry middleware</param>
-    /// <returns>The same IApplicationBuilder instance for method chaining</returns>
     /// <remarks>
-    /// Note: The core ResponseWrapper uses a filter-based approach, not middleware.
-    /// The filter is automatically registered globally when AddResponseWrapper() is called.
-    /// This method only configures extension middleware (caching, telemetry).
+    /// Distributed caching: the cache store is whatever <c>IOutputCacheStore</c> the application registers, for example
+    /// <c>services.AddStackExchangeRedisOutputCache(...)</c> (package <c>Microsoft.AspNetCore.OutputCaching.StackExchangeRedis</c>).
+    /// This package depends on no store, exporter or OpenAPI UI. Telemetry is built into the core package: add the
+    /// OpenTelemetry SDK and <c>AddAspNetCoreInstrumentation()</c> in the application.
     /// </remarks>
-    public static IApplicationBuilder UseResponseWrapperExtensions(
-        this IApplicationBuilder app,
-        bool useCache = true,
-        bool useTelemetry = true)
+    /// <param name="services">The service collection.</param>
+    /// <param name="preset">The starting configuration.</param>
+    /// <param name="configure">Overrides the preset's choices and configures the individual packages.</param>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddControllers();
+    /// builder.Services.AddResponseWrapperDefaults(ResponseWrapperPreset.Full, o =&gt;
+    ///     o.ConfigureCaching(c =&gt; c.DefaultPolicy.Expiration = TimeSpan.FromMinutes(5)));
+    ///
+    /// var app = builder.Build();
+    /// app.UseAuthentication();
+    /// app.UseAuthorization();
+    /// app.UseResponseWrapperDefaults();
+    /// app.MapControllers();
+    /// </code>
+    /// </example>
+    public static IServiceCollection AddResponseWrapperDefaults(
+        this IServiceCollection services,
+        ResponseWrapperPreset preset = ResponseWrapperPreset.Standard,
+        Action<ResponseWrapperDefaultsOptions>? configure = null)
     {
-        if (useTelemetry)
+        ArgumentNullException.ThrowIfNull(services);
+
+        var options = ResponseWrapperDefaultsOptions.For(preset);
+        configure?.Invoke(options);
+
+        var state = GetOrAddState(services);
+        services.AddResponseWrapper(options.ApplyWrapper);
+
+        if (options.TransformationEnabled)
         {
-            app.UseResponseWrapperTelemetry();
+            services.AddResponseWrapperTransformation(options.ApplyTransformation);
         }
 
-        if (useCache)
+        if (options.EnableCaching)
         {
-            app.UseResponseWrapperCache();
+            services.AddResponseWrapperCaching(options.ApplyCaching);
+            state.CachingEnabled = true;
         }
 
-        // Note: Core ResponseWrapper is filter-based, no middleware needed
-        // The ApiResponseWrapperFilter is registered globally via AddResponseWrapper()
+        return services;
+    }
+
+    /// <summary>
+    /// Adds the exception handler (<c>app.UseExceptionHandler()</c>) and, when caching was enabled, the ResponseWrapper
+    /// caching middleware (<c>app.UseResponseWrapperCaching()</c>), in that order. Place it after <c>UseRouting</c>,
+    /// <c>UseCors</c>, <c>UseAuthentication</c> and <c>UseAuthorization</c> and before the endpoints, because caching
+    /// requires that position. Do not also call <c>UseExceptionHandler</c> or <c>UseOutputCache</c>. Safe to call more than once.
+    /// </summary>
+    /// <param name="app">The application builder.</param>
+    /// <exception cref="InvalidOperationException"><c>AddResponseWrapperDefaults</c> was not called.</exception>
+    public static IApplicationBuilder UseResponseWrapperDefaults(this IApplicationBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        var state = app.ApplicationServices.GetService<ResponseWrapperDefaultsState>()
+            ?? throw new InvalidOperationException(
+                "ResponseWrapper defaults are not registered: call services.AddResponseWrapperDefaults() before app.UseResponseWrapperDefaults().");
+
+        if (app.Properties.ContainsKey(PipelineMarkerKey))
+        {
+            return app;
+        }
+
+        app.Properties[PipelineMarkerKey] = true;
+        app.UseExceptionHandler();
+        if (state.CachingEnabled)
+        {
+            app.UseResponseWrapperCaching();
+        }
 
         return app;
     }
 
-    /// <summary>
-    /// Quick setup for development environment
-    /// </summary>
-    /// <param name="services">Service collection</param>
-    /// <param name="serviceName">Service name</param>
-    /// <returns>The same IServiceCollection instance for method chaining</returns>
-    public static IServiceCollection AddResponseWrapperForDevelopment(
-        this IServiceCollection services,
-        string serviceName = "DevService")
+    private static ResponseWrapperDefaultsState GetOrAddState(IServiceCollection services)
     {
-        services.AddResponseWrapper();
-        services.ApplyPreset(PresetType.Development, serviceName);
-        return services;
-    }
-
-    /// <summary>
-    /// Quick setup for production environment
-    /// </summary>
-    /// <param name="services">Service collection</param>
-    /// <param name="serviceName">Service name</param>
-    /// <param name="redisConfiguration">Redis connection string</param>
-    /// <returns>The same IServiceCollection instance for method chaining</returns>
-    public static IServiceCollection AddResponseWrapperForProduction(
-        this IServiceCollection services,
-        string serviceName = "ProductionService",
-        string? redisConfiguration = null)
-    {
-        services.AddResponseWrapper();
-
-        // Use Redis if provided, otherwise memory cache
-        if (redisConfiguration != null)
+        var existing = services
+            .FirstOrDefault(d => d.ServiceType == typeof(ResponseWrapperDefaultsState))?.ImplementationInstance;
+        if (existing is ResponseWrapperDefaultsState state)
         {
-            services.AddResponseWrapperRedisCache(redisConfiguration);
-        }
-        else
-        {
-            services.AddResponseWrapperMemoryCache();
+            return state;
         }
 
-        services.AddResponseWrapperTransformation();
-        services.AddResponseWrapperOpenTelemetryWithExporters(
-            serviceName: serviceName,
-            useConsoleExporter: false,
-            useOtlpExporter: true
-        );
-
-        return services;
-    }
-
-    /// <summary>
-    /// Configures Swashbuckle with ResponseWrapper support
-    /// </summary>
-    public static SwaggerGenOptions AddResponseWrapperSwashbuckle(
-        this SwaggerGenOptions options,
-        bool includeErrorExamples = true,
-        bool includeMetadata = true)
-    {
-        return OpenApi.Swashbuckle.DependencyInjection.AddResponseWrapper(
-            options,
-            includeErrorExamples,
-            includeMetadata
-        );
+        state = new ResponseWrapperDefaultsState();
+        services.AddSingleton(state);
+        return state;
     }
 }

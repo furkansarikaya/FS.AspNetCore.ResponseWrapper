@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="Verify.XunitV3" />
+    <ProjectReference Include="../../src/FS.AspNetCore.ResponseWrapper.OpenApi.NSwag/FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -9,16 +9,22 @@
     <Project Path="src/FS.AspNetCore.ResponseWrapper.Caching/FS.AspNetCore.ResponseWrapper.Caching.csproj" />
     <Project Path="src/FS.AspNetCore.ResponseWrapper.FluentValidation/FS.AspNetCore.ResponseWrapper.FluentValidation.csproj" />
     <Project Path="src/FS.AspNetCore.ResponseWrapper.Extensions/FS.AspNetCore.ResponseWrapper.Extensions.csproj" />
+    <Project Path="src/FS.AspNetCore.ResponseWrapper.OpenApi/FS.AspNetCore.ResponseWrapper.OpenApi.csproj" />
     <Project Path="src/FS.AspNetCore.ResponseWrapper.OpenApi.NSwag/FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.csproj" />
     <Project Path="src/FS.AspNetCore.ResponseWrapper.OpenApi.Scalar/FS.AspNetCore.ResponseWrapper.OpenApi.Scalar.csproj" />
     <Project Path="src/FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle/FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle.csproj" />
-    <Project Path="src/FS.AspNetCore.ResponseWrapper.OpenTelemetry/FS.AspNetCore.ResponseWrapper.OpenTelemetry.csproj" />
     <Project Path="src/FS.AspNetCore.ResponseWrapper.Transformation/FS.AspNetCore.ResponseWrapper.Transformation.csproj" />
     <Project Path="src/FS.AspNetCore.ResponseWrapper/FS.AspNetCore.ResponseWrapper.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/FS.AspNetCore.ResponseWrapper.Caching.Tests/FS.AspNetCore.ResponseWrapper.Caching.Tests.csproj" />
+    <Project Path="tests/FS.AspNetCore.ResponseWrapper.Extensions.Tests/FS.AspNetCore.ResponseWrapper.Extensions.Tests.csproj" />
     <Project Path="tests/FS.AspNetCore.ResponseWrapper.FluentValidation.Tests/FS.AspNetCore.ResponseWrapper.FluentValidation.Tests.csproj" />
+    <Project Path="tests/FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle.Tests/FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle.Tests.csproj" />
     <Project Path="tests/FS.AspNetCore.ResponseWrapper.IntegrationTests/FS.AspNetCore.ResponseWrapper.IntegrationTests.csproj" />
+    <Project Path="tests/FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Tests/FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Tests.csproj" />
+    <Project Path="tests/FS.AspNetCore.ResponseWrapper.OpenApi.Tests/FS.AspNetCore.ResponseWrapper.OpenApi.Tests.csproj" />
     <Project Path="tests/FS.AspNetCore.ResponseWrapper.Tests/FS.AspNetCore.ResponseWrapper.Tests.csproj" />
+    <Project Path="tests/FS.AspNetCore.ResponseWrapper.Transformation.Tests/FS.AspNetCore.ResponseWrapper.Transformation.Tests.csproj" />
   </Folder>
 </Solution>

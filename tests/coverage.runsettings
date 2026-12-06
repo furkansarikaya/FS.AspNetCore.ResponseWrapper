@@ -6,12 +6,18 @@
         <Configuration>
           <CodeCoverage>
             <ModulePaths>
-              <!-- Only shipped package assemblies that have a test project are measured.
-                   Each remaining add-on package joins the gate (add its ModulePath here and its folder to
-                   SOURCE_ROOTS in tests/coverage_report.py) when its test project lands. -->
+              <!-- Every shipped package assembly is measured. A new package adds its ModulePath here and its folder
+                   to SOURCE_ROOTS in tests/coverage_report.py together with its test project. -->
               <Include>
                 <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.dll$</ModulePath>
                 <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.FluentValidation\.dll$</ModulePath>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.Transformation\.dll$</ModulePath>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.Caching\.dll$</ModulePath>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.Extensions\.dll$</ModulePath>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.OpenApi\.Swashbuckle\.dll$</ModulePath>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.OpenApi\.NSwag\.dll$</ModulePath>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.OpenApi\.dll$</ModulePath>
+                <ModulePath>.*[\\/]FS\.AspNetCore\.ResponseWrapper\.OpenApi\.Scalar\.dll$</ModulePath>
               </Include>
               <Exclude>
                 <ModulePath>.*\.Tests\.dll$</ModulePath>

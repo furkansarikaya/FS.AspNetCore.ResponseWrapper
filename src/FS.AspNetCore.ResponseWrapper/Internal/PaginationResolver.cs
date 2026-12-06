@@ -88,33 +88,78 @@ internal sealed class PaginationResolver(IOptions<ResponseWrapperOptions> option
     };
 
     /// <summary>
-    /// A type is a duck-typed page only when its public readable properties are exactly the seven paging
-    /// properties, so reshaping can never drop a property the user meant to return.
+    /// The item type a value of <paramref name="type"/> is split into when it is wrapped (<c>data.items</c>), or
+    /// <see langword="null"/> when it is not a page whose data is reshaped. Same rules and order as the runtime.
     /// </summary>
-    private static Func<object, PageParts>? CreateDuckPlan(Type type)
+    internal static Type? GetItemType(Type type, ResponseWrapperOptions options)
     {
-        if (type.IsValueType || type.IsGenericTypeDefinition)
+        if (!options.EnablePaginationMetadata)
         {
             return null;
         }
 
-        var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+        if (options.PaginationMappings.TryGetValue(type, out var mapping))
+        {
+            return mapping.ItemType;
+        }
+
+        var pagedInterface = type.GetInterfaces()
+            .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IPagedResult<>));
+        if (pagedInterface is not null)
+        {
+            return pagedInterface.GetGenericArguments()[0];
+        }
+
+        if (typeof(IPagedResult).IsAssignableFrom(type) || !options.EnableDuckTypedPagination)
+        {
+            return null;
+        }
+
+        return TryGetDuckShape(type, out _, out var itemType) ? itemType : null;
+    }
+
+    /// <summary>
+    /// A type is a duck-typed page only when its public readable properties are exactly the seven paging
+    /// properties, so reshaping can never drop a property the user meant to return.
+    /// </summary>
+    private static bool TryGetDuckShape(Type type, out Dictionary<string, PropertyInfo> properties, out Type itemType)
+    {
+        properties = null!;
+        itemType = null!;
+        if (type.IsValueType || type.IsGenericTypeDefinition)
+        {
+            return false;
+        }
+
+        properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Where(p => p.CanRead && p.GetIndexParameters().Length == 0)
             .ToDictionary(p => p.Name, StringComparer.Ordinal);
 
         if (properties.Count != DuckProperties.Length || !DuckProperties.All(properties.ContainsKey))
         {
-            return null;
+            return false;
         }
 
-        var itemType = FindEnumerableItemType(properties["Items"].PropertyType);
-        if (itemType is null
+        var items = FindEnumerableItemType(properties["Items"].PropertyType);
+        if (items is null
             || properties["Page"].PropertyType != typeof(int)
             || properties["PageSize"].PropertyType != typeof(int)
             || properties["TotalPages"].PropertyType != typeof(int)
             || properties["TotalItems"].PropertyType is var total && total != typeof(int) && total != typeof(long)
             || properties["HasNextPage"].PropertyType != typeof(bool)
             || properties["HasPreviousPage"].PropertyType != typeof(bool))
+        {
+            return false;
+        }
+
+        itemType = items;
+        return true;
+    }
+
+    /// <summary>Compiled accessors for a strict duck-typed page.</summary>
+    private static Func<object, PageParts>? CreateDuckPlan(Type type)
+    {
+        if (!TryGetDuckShape(type, out var properties, out var itemType))
         {
             return null;
         }

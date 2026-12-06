@@ -1,5 +1,6 @@
 using FS.AspNetCore.ResponseWrapper.Extensibility;
 using FS.AspNetCore.ResponseWrapper.Models;
+using FS.AspNetCore.ResponseWrapper.Models.Paging;
 using Microsoft.AspNetCore.Http;
 
 namespace FS.AspNetCore.ResponseWrapper.IntegrationTests.Infrastructure;
@@ -39,4 +40,18 @@ public sealed class UpperCaseNameTransformer : IResponseTransformer
 
     public object Transform(object data, HttpContext context) =>
         data is UserDto user ? user with { Name = user.Name.ToUpperInvariant() } : data;
+}
+
+/// <summary>Runs after pagination resolution, so a page arrives as its items.</summary>
+public sealed class UpperCasePageItemsTransformer : IResponseTransformer
+{
+    public ResponseTransformerStage Stage => ResponseTransformerStage.AfterPagination;
+
+    public bool CanTransform(Type responseType) => responseType == typeof(CleanPagedResult<UserDto>);
+
+    public object Transform(object data, HttpContext context) =>
+        new CleanPagedResult<UserDto>
+        {
+            Items = [.. ((CleanPagedResult<UserDto>)data).Items.Select(u => u with { Name = u.Name.ToUpperInvariant() })],
+        };
 }

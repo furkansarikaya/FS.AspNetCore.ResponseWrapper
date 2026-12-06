@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>Swashbuckle/OpenAPI extension for FS.AspNetCore.ResponseWrapper. Provides automatic OpenAPI schema generation for wrapped responses. Includes pre-built error response examples (400, 404, 500) and complete metadata schemas. Makes wrapped API responses fully discoverable in Swagger UI.</Description>
+    <Description>Swashbuckle (OpenAPI) add-on for FS.AspNetCore.ResponseWrapper. Documents the ApiResponse envelope for MVC controllers and minimal APIs: a typed success envelope per response type, a shared error envelope (or ProblemDetails), pagination and metadata schemas.</Description>
     <PackageTags>aspnetcore;api;response;wrapper;openapi;swagger;swashbuckle;documentation</PackageTags>
   </PropertyGroup>
 

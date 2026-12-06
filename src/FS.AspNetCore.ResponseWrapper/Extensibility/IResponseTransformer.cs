@@ -206,4 +206,25 @@ public interface IResponseTransformer
     /// </para>
     /// </remarks>
     object Transform(object data, HttpContext context);
+
+    /// <summary>
+    /// When the transformer runs. <see cref="ResponseTransformerStage.BeforePagination"/> (default) sees the value the
+    /// endpoint returned; <see cref="ResponseTransformerStage.AfterPagination"/> sees a page as its
+    /// <see cref="Models.Paging.CleanPagedResult{T}"/> (the future <c>data</c>), after <c>metadata.pagination</c> was taken.
+    /// </summary>
+    ResponseTransformerStage Stage => ResponseTransformerStage.BeforePagination;
+}
+
+/// <summary>When an <see cref="IResponseTransformer"/> runs relative to pagination resolution.</summary>
+public enum ResponseTransformerStage
+{
+    /// <summary>Before pagination resolution: the transformer sees the endpoint's value and may produce a page.</summary>
+    BeforePagination = 0,
+
+    /// <summary>
+    /// After pagination resolution: a page arrives as <see cref="Models.Paging.CleanPagedResult{T}"/>; other values arrive
+    /// as returned (after the <see cref="BeforePagination"/> transformers). Use it to reshape what becomes <c>data</c>
+    /// without breaking <c>metadata.pagination</c>.
+    /// </summary>
+    AfterPagination = 1,
 }

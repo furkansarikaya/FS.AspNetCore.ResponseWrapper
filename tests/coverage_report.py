@@ -25,6 +25,13 @@ from collections import defaultdict
 SOURCE_ROOTS = [
     "src/FS.AspNetCore.ResponseWrapper/",
     "src/FS.AspNetCore.ResponseWrapper.FluentValidation/",
+    "src/FS.AspNetCore.ResponseWrapper.Transformation/",
+    "src/FS.AspNetCore.ResponseWrapper.Caching/",
+    "src/FS.AspNetCore.ResponseWrapper.Extensions/",
+    "src/FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle/",
+    "src/FS.AspNetCore.ResponseWrapper.OpenApi.NSwag/",
+    "src/FS.AspNetCore.ResponseWrapper.OpenApi/",
+    "src/FS.AspNetCore.ResponseWrapper.OpenApi.Scalar/",
 ]
 
 

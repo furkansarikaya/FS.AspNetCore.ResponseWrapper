@@ -359,6 +359,17 @@ public sealed class EnvelopeTests
     }
 
     [Fact]
+    public async Task ResponseTransformer_AfterPaginationStage_ReceivesPageItemsAndKeepsPagination()
+    {
+        await using var app = await TestApp.StartAsync(o => o.ResponseTransformers.Add(new UpperCasePageItemsTransformer()));
+
+        var response = await app.GetAsync("/api/envelope/paged-interface");
+
+        response.Json.GetProperty("data").GetProperty("items")[0].GetProperty("name").GetString().ShouldBe("ADA");
+        response.Json.GetProperty("metadata").GetProperty("pagination").GetProperty("totalPages").GetInt32().ShouldBe(3);
+    }
+
+    [Fact]
     public async Task Envelope_SerializesWithApplicationJsonOptions()
     {
         await using var app = await TestApp.StartAsync(configureServices: s =>

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Microsoft.AspNetCore.OpenApi integration for FS.AspNetCore.ResponseWrapper. Operation and document transformers describe the ApiResponse envelope exactly as the runtime writes it: success responses become ApiResponseOf{T} with data, message, statusCode and metadata, page types document data as { items }, and declared error responses become the shared ApiErrorResponse (or ProblemDetails). Which operations are wrapped comes from the core rules: [ApiController], WithResponseWrapper(), SkipResponseWrapper(), excluded paths and excluded types.</Description>
+    <PackageTags>aspnetcore;response-wrapper;openapi;microsoft-aspnetcore-openapi;transformers;api;documentation</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../FS.AspNetCore.ResponseWrapper/FS.AspNetCore.ResponseWrapper.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+  </ItemGroup>
+
+</Project>

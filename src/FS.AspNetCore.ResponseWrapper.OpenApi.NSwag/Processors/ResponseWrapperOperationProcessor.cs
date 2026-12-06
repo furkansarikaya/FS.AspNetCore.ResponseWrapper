@@ -1,220 +1,170 @@
-using FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Models;
+using System.Text.Json;
+using FS.AspNetCore.ResponseWrapper.Endpoints;
+using FS.AspNetCore.ResponseWrapper.Models;
+using FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Internal;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.ApiExplorer;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Namotion.Reflection;
 using NJsonSchema;
 using NSwag;
+using NSwag.Generation.AspNetCore;
 using NSwag.Generation.Processors;
 using NSwag.Generation.Processors.Contexts;
+using MvcJsonOptions = Microsoft.AspNetCore.Mvc.JsonOptions;
+using HttpJsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
 
 namespace FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Processors;
 
 /// <summary>
-/// Operation processor to wrap API responses with ApiResponse wrapper in OpenAPI documentation
+/// Rewrites the responses of operations that ResponseWrapper wraps at runtime so the document describes what the
+/// client receives: success payloads become <c>ApiResponseOf{T}</c>, error responses the shared
+/// <c>ApiErrorResponse</c> (or problem details). Decisions are made per operation, from the endpoint metadata
+/// ApiExplorer exposes, with the core's own <see cref="ResponseWrapperEndpoints.IsWrapped(IEnumerable{object}, ResponseWrapperOptions)"/>.
+/// Everything happens while the document is generated; nothing runs per request.
 /// </summary>
-public class ResponseWrapperOperationProcessor : IOperationProcessor
+public sealed class ResponseWrapperOperationProcessor(IServiceProvider services) : IOperationProcessor
 {
-    private readonly OpenApiResponseWrapperOptions _options;
+    private const string ProblemJson = "application/problem+json";
 
-    public ResponseWrapperOperationProcessor(OpenApiResponseWrapperOptions options)
-    {
-        _options = options;
-    }
-
+    /// <inheritdoc />
     public bool Process(OperationProcessorContext context)
     {
-        if (!_options.AutoWrapResponses)
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (context is not AspNetCoreOperationProcessorContext { ApiDescription: { } api })
+        {
             return true;
-
-        var responsesToWrap = new List<KeyValuePair<string, OpenApiResponse>>();
-
-        foreach (var response in context.OperationDescription.Operation.Responses)
-        {
-            var statusCode = int.TryParse(response.Key, out var code) ? code : 0;
-
-            // Skip excluded status codes
-            if (statusCode > 0 && _options.ExcludedStatusCodes.Contains(statusCode))
-                continue;
-
-            // Skip if already wrapped
-            if (IsAlreadyWrapped(response.Value))
-                continue;
-
-            responsesToWrap.Add(new KeyValuePair<string, OpenApiResponse>(response.Key, response.Value));
         }
 
-        // Wrap responses
-        foreach (var kvp in responsesToWrap)
+        var wrapper = services.GetService<ResponseWrapperOptions>()
+            ?? throw new InvalidOperationException(
+                "ResponseWrapper services are not registered. Call services.AddResponseWrapper() before generating the document.");
+        var addOn = services.GetService<IOptions<ResponseWrapperOpenApiOptions>>()?.Value ?? new ResponseWrapperOpenApiOptions();
+
+        if (!ResponseWrapperEndpoints.IsWrapped(api.ActionDescriptor.EndpointMetadata ?? [], wrapper)
+            || IsExcludedPath(context.OperationDescription.Path, wrapper))
         {
-            WrapResponse(kvp.Value, context);
+            return true;
         }
 
-        // Add error response examples if enabled
-        if (_options.IncludeErrorExamples)
+        var schemas = new EnvelopeSchemas(context.Document, context.SchemaResolver, NamingPolicy(api));
+        var operation = context.OperationDescription.Operation;
+
+        foreach (var (key, response) in operation.Responses.ToList())
         {
-            AddErrorResponseExamples(context.OperationDescription.Operation);
+            if (!int.TryParse(key, out var status))
+            {
+                continue;
+            }
+
+            if (status is >= 200 and < 300)
+            {
+                if (wrapper.WrapSuccessResponses)
+                {
+                    WrapSuccess(context, api, wrapper, schemas, status, response);
+                }
+            }
+            else if (status >= 400 && wrapper.WrapErrorResponses)
+            {
+                UseErrorSchema(context, response, schemas, wrapper, status);
+            }
+        }
+
+        if (addOn.DocumentServerError && wrapper.WrapErrorResponses && !operation.Responses.ContainsKey("500"))
+        {
+            var serverError = new OpenApiResponse { Description = "Internal Server Error" };
+            UseErrorSchema(context, serverError, schemas, wrapper, 500);
+            operation.Responses["500"] = serverError;
         }
 
         return true;
     }
 
-    private bool IsAlreadyWrapped(OpenApiResponse response)
+    private static void WrapSuccess(
+        OperationProcessorContext context,
+        ApiDescription api,
+        ResponseWrapperOptions wrapper,
+        EnvelopeSchemas schemas,
+        int status,
+        OpenApiResponse response)
     {
-        if (response.Schema == null)
-            return false;
-
-        // Check if schema has ApiResponse structure
-        return response.Schema.ActualSchema.Properties.ContainsKey("success") &&
-               response.Schema.ActualSchema.Properties.ContainsKey("data") &&
-               response.Schema.ActualSchema.Properties.ContainsKey("errors");
-    }
-
-    private void WrapResponse(OpenApiResponse response, OperationProcessorContext context)
-    {
-        var originalSchema = response.Schema;
-
-        if (originalSchema == null)
+        var original = response.Schema;
+        if (original is null)
+        {
             return;
-
-        // Create wrapped schema
-        var wrappedSchema = new JsonSchema
-        {
-            Type = JsonObjectType.Object,
-            Description = "API Response wrapper"
-        };
-
-        // Add properties
-        wrappedSchema.Properties["success"] = new JsonSchemaProperty
-        {
-            Type = JsonObjectType.Boolean,
-            Description = "Indicates whether the request was successful",
-            IsRequired = true
-        };
-
-        wrappedSchema.Properties["message"] = new JsonSchemaProperty
-        {
-            Type = JsonObjectType.String,
-            Description = "Response message",
-            IsNullableRaw = true
-        };
-
-        // Add data property with the original schema
-        var dataProperty = new JsonSchemaProperty
-        {
-            Description = "Response data"
-        };
-        if (originalSchema.ActualSchema != null)
-        {
-            dataProperty.Reference = originalSchema.ActualSchema;
-        }
-        wrappedSchema.Properties["data"] = dataProperty;
-
-        // Add errors array (string array)
-        wrappedSchema.Properties["errors"] = new JsonSchemaProperty
-        {
-            Type = JsonObjectType.Array,
-            Description = "List of error messages",
-            IsNullableRaw = true,
-            Item = new JsonSchema
-            {
-                Type = JsonObjectType.String
-            }
-        };
-
-        // Add statusCode
-        wrappedSchema.Properties["statusCode"] = new JsonSchemaProperty
-        {
-            Type = JsonObjectType.String,
-            Description = "Application-specific status code for complex workflow handling",
-            IsNullableRaw = true
-        };
-
-        // Add metadata if enabled
-        if (_options.IncludeMetadataSchema)
-        {
-            wrappedSchema.Properties["metadata"] = new JsonSchemaProperty
-            {
-                Type = JsonObjectType.Object,
-                Description = "Additional metadata about the response",
-                IsNullableRaw = true,
-                AllowAdditionalProperties = true
-            };
         }
 
-        response.Schema = wrappedSchema;
+        // NSwag invents a body for responses ApiExplorer does not type (IActionResult); the runtime leaves those alone.
+        var clrType = api.SupportedResponseTypes
+            .FirstOrDefault(r => r.StatusCode == status && r.Type is not null && r.Type != typeof(void))?.Type;
+        if (clrType is null || IsExcludedType(clrType, wrapper))
+        {
+            return;
+        }
+
+        JsonSchema payload;
+        string name;
+        if (ResponseWrapperEndpoints.GetPageItemType(clrType, wrapper) is { } itemType)
+        {
+            var item = Generate(context, itemType);
+            payload = schemas.Page(item);
+            name = "PageOf" + SchemaNames.Of(item, context.Document);
+        }
+        else if (IsEnvelope(clrType))
+        {
+            // An action that already returns the envelope is written as-is: document its data like any other T.
+            payload = Generate(context, clrType.GetGenericArguments()[0]);
+            name = SchemaNames.Of(payload, context.Document);
+        }
+        else
+        {
+            payload = original;
+            name = SchemaNames.Of(original, context.Document);
+        }
+
+        response.Schema = EnvelopeSchemas.ReferenceTo(schemas.Success(payload, name));
     }
 
-    private void AddErrorResponseExamples(OpenApiOperation operation)
+    private static JsonSchema Generate(OperationProcessorContext context, Type type) =>
+        context.SchemaGenerator.GenerateWithReferenceAndNullability<JsonSchema>(
+            type.ToContextualType(), false, context.SchemaResolver);
+
+    private static void UseErrorSchema(
+        OperationProcessorContext context, OpenApiResponse response, EnvelopeSchemas schemas, ResponseWrapperOptions wrapper, int status)
     {
-        // Add 400 Bad Request example if not exists
-        if (!operation.Responses.ContainsKey("400"))
+        if (wrapper.ErrorFormat == ErrorResponseFormat.ProblemDetails)
         {
-            operation.Responses["400"] = CreateErrorResponse(
-                "Bad Request - Validation failed");
+            // Field errors are written for validation failures, which the runtime reports as 400 (422 when remapped).
+            var validation = status is 400 or 422;
+            var problem = EnvelopeSchemas.ExtendProblem(
+                Generate(context, validation ? typeof(HttpValidationProblemDetails) : typeof(ProblemDetails)), validation);
+            response.Content.Clear();
+            response.Content[ProblemJson] = new OpenApiMediaType { Schema = problem };
         }
-
-        // Add 401 Unauthorized example if not exists
-        if (!operation.Responses.ContainsKey("401"))
+        else
         {
-            operation.Responses["401"] = CreateErrorResponse(
-                "Unauthorized - Authentication required");
-        }
-
-        // Add 500 Internal Server Error example if not exists
-        if (!operation.Responses.ContainsKey("500"))
-        {
-            operation.Responses["500"] = CreateErrorResponse(
-                "Internal Server Error - An unexpected error occurred");
+            response.Schema = EnvelopeSchemas.ReferenceTo(schemas.Error());
         }
     }
 
-    private OpenApiResponse CreateErrorResponse(string description)
+    private static bool IsEnvelope(Type type) =>
+        type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ApiResponse<>);
+
+    private static bool IsExcludedType(Type type, ResponseWrapperOptions options) =>
+        options.ExcludedTypes.Any(excluded => excluded.IsAssignableFrom(type));
+
+    private static bool IsExcludedPath(string path, ResponseWrapperOptions options)
     {
-        return new OpenApiResponse
-        {
-            Description = description,
-            Schema = new JsonSchema
-            {
-                Type = JsonObjectType.Object,
-                Properties =
-                {
-                    ["success"] = new JsonSchemaProperty
-                    {
-                        Type = JsonObjectType.Boolean,
-                        Description = "Always false for error responses",
-                        IsRequired = true
-                    },
-                    ["message"] = new JsonSchemaProperty
-                    {
-                        Type = JsonObjectType.String,
-                        Description = "Human-readable error message"
-                    },
-                    ["data"] = new JsonSchemaProperty
-                    {
-                        Description = "Always null for error responses",
-                        IsNullableRaw = true
-                    },
-                    ["errors"] = new JsonSchemaProperty
-                    {
-                        Type = JsonObjectType.Array,
-                        Description = "List of error messages",
-                        Item = new JsonSchema
-                        {
-                            Type = JsonObjectType.String
-                        }
-                    },
-                    ["statusCode"] = new JsonSchemaProperty
-                    {
-                        Type = JsonObjectType.String,
-                        Description = "Application-specific status code",
-                        IsNullableRaw = true
-                    },
-                    ["metadata"] = new JsonSchemaProperty
-                    {
-                        Type = JsonObjectType.Object,
-                        Description = "Additional metadata about the request/response",
-                        IsNullableRaw = true,
-                        AllowAdditionalProperties = true
-                    }
-                }
-            }
-        };
+        var requestPath = new PathString(path.StartsWith('/') ? path : "/" + path);
+        return options.ExcludedPaths.Any(excluded => requestPath.StartsWithSegments(excluded, StringComparison.OrdinalIgnoreCase));
     }
+
+    private JsonNamingPolicy? NamingPolicy(ApiDescription api) =>
+        api.ActionDescriptor is ControllerActionDescriptor
+            ? services.GetService<IOptions<MvcJsonOptions>>()?.Value.JsonSerializerOptions.PropertyNamingPolicy
+            : services.GetService<IOptions<HttpJsonOptions>>()?.Value.SerializerOptions.PropertyNamingPolicy;
 }

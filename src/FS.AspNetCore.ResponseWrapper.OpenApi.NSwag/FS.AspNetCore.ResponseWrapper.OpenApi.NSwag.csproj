@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>NSwag/OpenAPI extension for FS.AspNetCore.ResponseWrapper. Provides automatic OpenAPI schema generation for wrapped responses. Includes pre-built error response examples (400, 404, 500) and complete metadata schemas. Makes wrapped API responses fully discoverable in NSwag UI.</Description>
+    <Description>NSwag integration for FS.AspNetCore.ResponseWrapper. Documents the ApiResponse envelope, the shared error response and the response metadata in the generated OpenAPI document, for MVC controllers and Minimal API endpoints.</Description>
     <PackageTags>aspnetcore;api;response;wrapper;openapi;nswag;documentation</PackageTags>
   </PropertyGroup>
 

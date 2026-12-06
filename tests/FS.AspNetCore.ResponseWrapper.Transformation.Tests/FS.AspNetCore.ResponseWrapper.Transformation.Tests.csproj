@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <ProjectReference Include="../../src/FS.AspNetCore.ResponseWrapper.Transformation/FS.AspNetCore.ResponseWrapper.Transformation.csproj" />
+  </ItemGroup>
+
+</Project>

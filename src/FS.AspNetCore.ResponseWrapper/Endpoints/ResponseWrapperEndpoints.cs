@@ -85,4 +85,25 @@ public static class ResponseWrapperEndpoints
         ArgumentNullException.ThrowIfNull(endpoint);
         return IsWrapped(endpoint.Metadata, options);
     }
+
+    /// <summary>
+    /// The item type of a response type that ResponseWrapper treats as a page, so OpenAPI integrations can document
+    /// <c>data</c> as <c>{ items: TItem[] }</c> exactly as the runtime writes it.
+    /// </summary>
+    /// <param name="responseType">The type an endpoint returns (the <c>T</c> of the success response).</param>
+    /// <param name="options">The application's options (<c>IOptions&lt;ResponseWrapperOptions&gt;.Value</c>).</param>
+    /// <returns>
+    /// The item type for a <see cref="ResponseWrapperOptions.MapPagination{TSource,TItem}"/> source, an
+    /// <see cref="Models.Paging.IPagedResult{T}"/> or a strict duck-typed page (when
+    /// <see cref="ResponseWrapperOptions.EnableDuckTypedPagination"/> is on); <see langword="null"/> when the type is not
+    /// reshaped (including a metadata-only <see cref="Models.Paging.IPagedResult"/>) or
+    /// <see cref="ResponseWrapperOptions.EnablePaginationMetadata"/> is off.
+    /// </returns>
+    /// <remarks>Uses reflection; meant for document generation, not for per-request code.</remarks>
+    public static Type? GetPageItemType(Type responseType, ResponseWrapperOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(responseType);
+        ArgumentNullException.ThrowIfNull(options);
+        return Internal.PaginationResolver.GetItemType(responseType, options);
+    }
 }

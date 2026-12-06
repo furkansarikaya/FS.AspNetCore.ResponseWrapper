@@ -1,12 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>Scalar API documentation extension for FS.AspNetCore.ResponseWrapper. Provides optimized configuration for Scalar API documentation with wrapped responses. Includes theme and display settings optimized for ResponseWrapper schemas.</Description>
-    <PackageTags>aspnetcore;api;response;wrapper;openapi;scalar;documentation</PackageTags>
+    <Description>Scalar API reference for FS.AspNetCore.ResponseWrapper. Maps Scalar over documents produced by Microsoft.AspNetCore.OpenApi with the ResponseWrapper transformers (FS.AspNetCore.ResponseWrapper.OpenApi), so the UI shows the ApiResponse envelope the API really returns. Sensible defaults (C# HttpClient snippets, schema property order kept) that never overwrite your title or route.</Description>
+    <PackageTags>aspnetcore;response-wrapper;openapi;scalar;api-reference;documentation</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../FS.AspNetCore.ResponseWrapper/FS.AspNetCore.ResponseWrapper.csproj" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../FS.AspNetCore.ResponseWrapper.OpenApi/FS.AspNetCore.ResponseWrapper.OpenApi.csproj" />
     <PackageReference Include="Scalar.AspNetCore" />
   </ItemGroup>
 

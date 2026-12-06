@@ -1,212 +1,75 @@
-using FS.AspNetCore.ResponseWrapper.Caching.Enrichers;
-using FS.AspNetCore.ResponseWrapper.Caching.Middleware;
-using FS.AspNetCore.ResponseWrapper.Caching.Models;
-using FS.AspNetCore.ResponseWrapper.Caching.Providers;
-using FS.AspNetCore.ResponseWrapper.Caching.Services;
-using FS.AspNetCore.ResponseWrapper.Models;
+using FS.AspNetCore.ResponseWrapper.Caching.Internal;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Caching.Distributed;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Caching.StackExchangeRedis;
+using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace FS.AspNetCore.ResponseWrapper.Caching;
 
-/// <summary>
-/// Extension methods for configuring caching integration with Response Wrapper
-/// </summary>
+/// <summary>Registers ResponseWrapper output caching.</summary>
 public static class DependencyInjection
 {
     /// <summary>
-    /// Adds caching integration to Response Wrapper
+    /// Adds ASP.NET Core Output Caching (<c>AddOutputCache</c>) and the ResponseWrapper cache policies: the default
+    /// policy <see cref="ResponseWrapperCaching.PolicyName"/> plus every policy added with
+    /// <see cref="ResponseWrapperCachingOptions.AddPolicy"/>. The cache store is the registered <c>IOutputCacheStore</c>
+    /// (in-memory unless the application registers another, e.g. <c>AddStackExchangeRedisOutputCache</c>).
+    /// Activate it with <c>app.UseResponseWrapperCaching()</c>. Safe to call more than once; later calls only add configuration.
     /// </summary>
-    /// <param name="options">Response Wrapper options</param>
-    /// <param name="configureOptions">Optional configuration for caching integration</param>
-    /// <returns>The same ResponseWrapperOptions instance for method chaining</returns>
-    public static ResponseWrapperOptions AddCaching(
-        this ResponseWrapperOptions options,
-        Action<CachingOptions>? configureOptions = null)
-    {
-        var cachingOptions = new CachingOptions();
-        configureOptions?.Invoke(cachingOptions);
-
-        // Services will be registered separately in DI container
-        // This just configures the enricher and metadata provider
-
-        return options;
-    }
-
-    /// <summary>
-    /// Adds caching services to the service collection
-    /// </summary>
-    /// <param name="services">Service collection</param>
-    /// <param name="configureOptions">Optional configuration for caching</param>
-    /// <returns>The same IServiceCollection instance for method chaining</returns>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configure">Configures caching.</param>
     public static IServiceCollection AddResponseWrapperCaching(
         this IServiceCollection services,
-        Action<CachingOptions>? configureOptions = null)
+        Action<ResponseWrapperCachingOptions>? configure = null)
     {
-        var cachingOptions = new CachingOptions();
-        configureOptions?.Invoke(cachingOptions);
+        ArgumentNullException.ThrowIfNull(services);
 
-        // Register caching options as singleton
-        services.AddSingleton(cachingOptions);
-
-        // Register cache services
-        services.AddSingleton<CacheKeyGenerator>();
-        services.AddSingleton<ResponseCacheService>();
-
-        // Add memory cache if not using distributed cache
-        if (!cachingOptions.UseDistributedCache)
+        var options = services.AddOptions<ResponseWrapperCachingOptions>();
+        if (configure is not null)
         {
-            services.AddMemoryCache(memoryCacheOptions =>
-            {
-                if (cachingOptions.MaxCacheEntrySizeBytes > 0)
-                {
-                    memoryCacheOptions.SizeLimit = cachingOptions.MaxCacheEntrySizeBytes * 100; // Allow 100 entries
-                }
-            });
+            options.Configure(configure);
         }
 
-        // Configure Response Wrapper to use caching
-        services.Configure<ResponseWrapperOptions>(opts =>
+        if (services.Any(d => d.ServiceType == typeof(ResponseWrapperCachingMarker)))
         {
-            opts.ResponseEnrichers.Add(new CacheEnricher(
-                cachingOptions,
-                services.BuildServiceProvider().GetRequiredService<ResponseCacheService>(),
-                services.BuildServiceProvider().GetRequiredService<CacheKeyGenerator>()
-            ));
+            return services;
+        }
 
-            if (cachingOptions.AddCacheMetadata)
+        services.AddSingleton<ResponseWrapperCachingMarker>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddOutputCache();
+        services.AddOptions<OutputCacheOptions>()
+            .Configure<IOptions<ResponseWrapperCachingOptions>>(static (outputCache, caching) =>
             {
-                opts.MetadataProviders.Add(new CacheMetadataProvider(cachingOptions));
-            }
-        });
+                outputCache.AddPolicy(ResponseWrapperCaching.PolicyName, new ResponseWrapperCachePolicy(caching.Value.DefaultPolicy));
+                foreach (var (name, policy) in caching.Value.Policies)
+                {
+                    outputCache.AddPolicy(name, new ResponseWrapperCachePolicy(policy));
+                }
+            });
 
         return services;
     }
 
     /// <summary>
-    /// Adds caching with in-memory cache
+    /// Adds Output Caching wrapped by the ResponseWrapper layer that refreshes the request metadata of cached envelopes.
+    /// Call it <b>instead of</b> <c>app.UseOutputCache()</c>: after <c>UseRouting</c>, <c>UseCors</c>,
+    /// <c>UseAuthentication</c> and <c>UseAuthorization</c>, before the endpoints.
     /// </summary>
-    /// <param name="services">Service collection</param>
-    /// <param name="cacheDurationSeconds">Default cache duration in seconds</param>
-    /// <param name="enableETag">Enable ETag generation</param>
-    /// <returns>The same IServiceCollection instance for method chaining</returns>
-    public static IServiceCollection AddResponseWrapperMemoryCache(
-        this IServiceCollection services,
-        int cacheDurationSeconds = 60,
-        bool enableETag = true)
+    /// <param name="app">The application builder.</param>
+    /// <exception cref="InvalidOperationException"><see cref="AddResponseWrapperCaching"/> was not called.</exception>
+    public static IApplicationBuilder UseResponseWrapperCaching(this IApplicationBuilder app)
     {
-        return services.AddResponseWrapperCaching(opts =>
+        ArgumentNullException.ThrowIfNull(app);
+
+        if (app.ApplicationServices.GetService<ResponseWrapperCachingMarker>() is null)
         {
-            opts.UseDistributedCache = false;
-            opts.DefaultCacheDurationSeconds = cacheDurationSeconds;
-            opts.EnableETag = enableETag;
-        });
-    }
-
-    /// <summary>
-    /// Adds caching with Redis distributed cache
-    /// </summary>
-    /// <param name="services">Service collection</param>
-    /// <param name="redisConfiguration">Redis connection string</param>
-    /// <param name="cacheDurationSeconds">Default cache duration in seconds</param>
-    /// <param name="enableETag">Enable ETag generation</param>
-    /// <returns>The same IServiceCollection instance for method chaining</returns>
-    public static IServiceCollection AddResponseWrapperRedisCache(
-        this IServiceCollection services,
-        string redisConfiguration,
-        int cacheDurationSeconds = 60,
-        bool enableETag = true)
-    {
-        // Add Redis distributed cache
-        services.AddStackExchangeRedisCache(options =>
-        {
-            options.Configuration = redisConfiguration;
-            options.InstanceName = "ResponseWrapper:";
-        });
-
-        return services.AddResponseWrapperCaching(opts =>
-        {
-            opts.UseDistributedCache = true;
-            opts.DefaultCacheDurationSeconds = cacheDurationSeconds;
-            opts.EnableETag = enableETag;
-        });
-    }
-
-    /// <summary>
-    /// Adds caching with SQL Server distributed cache
-    /// </summary>
-    /// <param name="services">Service collection</param>
-    /// <param name="connectionString">SQL Server connection string</param>
-    /// <param name="schemaName">Schema name for cache table</param>
-    /// <param name="tableName">Cache table name</param>
-    /// <param name="cacheDurationSeconds">Default cache duration in seconds</param>
-    /// <returns>The same IServiceCollection instance for method chaining</returns>
-    public static IServiceCollection AddResponseWrapperSqlServerCache(
-        this IServiceCollection services,
-        string connectionString,
-        string schemaName = "dbo",
-        string tableName = "ResponseCache",
-        int cacheDurationSeconds = 60)
-    {
-        // Add SQL Server distributed cache
-        services.AddDistributedSqlServerCache(options =>
-        {
-            options.ConnectionString = connectionString;
-            options.SchemaName = schemaName;
-            options.TableName = tableName;
-        });
-
-        return services.AddResponseWrapperCaching(opts =>
-        {
-            opts.UseDistributedCache = true;
-            opts.DefaultCacheDurationSeconds = cacheDurationSeconds;
-        });
-    }
-
-    /// <summary>
-    /// Adds Response Wrapper cache middleware to the pipeline
-    /// </summary>
-    /// <param name="app">Application builder</param>
-    /// <returns>The same IApplicationBuilder instance for method chaining</returns>
-    public static IApplicationBuilder UseResponseWrapperCache(this IApplicationBuilder app)
-    {
-        app.UseMiddleware<CacheMiddleware>();
-        return app;
-    }
-
-    /// <summary>
-    /// Invalidates cache for a specific key
-    /// </summary>
-    public static async Task InvalidateCacheAsync(
-        this HttpContext context,
-        string? cacheKey = null)
-    {
-        var cacheService = context.RequestServices.GetService<ResponseCacheService>();
-        if (cacheService == null)
-            return;
-
-        var key = cacheKey ?? context.Items["CacheKey"]?.ToString();
-        if (key != null)
-        {
-            await cacheService.RemoveAsync(key);
+            throw new InvalidOperationException(
+                "ResponseWrapper caching services are missing: call services.AddResponseWrapperCaching() before app.UseResponseWrapperCaching().");
         }
-    }
 
-    /// <summary>
-    /// Invalidates cache by pattern
-    /// </summary>
-    public static async Task InvalidateCacheByPatternAsync(
-        this HttpContext context,
-        string pattern)
-    {
-        var cacheService = context.RequestServices.GetService<ResponseCacheService>();
-        if (cacheService == null)
-            return;
-
-        await cacheService.RemoveByPatternAsync(pattern);
+        app.UseMiddleware<ResponseWrapperCachingMiddleware>();
+        return app.UseOutputCache();
     }
 }
