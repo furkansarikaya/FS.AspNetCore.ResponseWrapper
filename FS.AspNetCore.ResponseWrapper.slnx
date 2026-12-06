@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/FS.AspNetCore.ResponseWrapper.Examples/FS.AspNetCore.ResponseWrapper.Examples.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/FS.AspNetCore.ResponseWrapper.Caching/FS.AspNetCore.ResponseWrapper.Caching.csproj" />
+    <Project Path="src/FS.AspNetCore.ResponseWrapper.Extensions/FS.AspNetCore.ResponseWrapper.Extensions.csproj" />
+    <Project Path="src/FS.AspNetCore.ResponseWrapper.OpenApi.NSwag/FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.csproj" />
+    <Project Path="src/FS.AspNetCore.ResponseWrapper.OpenApi.Scalar/FS.AspNetCore.ResponseWrapper.OpenApi.Scalar.csproj" />
+    <Project Path="src/FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle/FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle.csproj" />
+    <Project Path="src/FS.AspNetCore.ResponseWrapper.OpenTelemetry/FS.AspNetCore.ResponseWrapper.OpenTelemetry.csproj" />
+    <Project Path="src/FS.AspNetCore.ResponseWrapper.Transformation/FS.AspNetCore.ResponseWrapper.Transformation.csproj" />
+    <Project Path="src/FS.AspNetCore.ResponseWrapper/FS.AspNetCore.ResponseWrapper.csproj" />
+  </Folder>
+</Solution>
