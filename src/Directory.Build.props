@@ -7,7 +7,7 @@
     <VersionPrefix>11.0.0</VersionPrefix>
     <Authors>Furkan SARIKAYA</Authors>
     <Company>Furkan SARIKAYA</Company>
-    <Copyright>Copyright © 2025-$([System.DateTime]::UtcNow.Year) Furkan SARIKAYA</Copyright>
+    <Copyright>Copyright © 2025-2026 Furkan SARIKAYA</Copyright>
     <PackageProjectUrl>https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper</PackageProjectUrl>
     <RepositoryUrl>https://github.com/furkansarikaya/FS.AspNetCore.ResponseWrapper</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
@@ -24,6 +24,10 @@
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+
+    <!-- Checks the package layout on pack. Add PackageValidationBaselineVersion (11.0.0) once 11.0.0 is published,
+         so minor releases fail on accidental breaking changes. -->
+    <EnablePackageValidation>true</EnablePackageValidation>
   </PropertyGroup>
 
   <ItemGroup>

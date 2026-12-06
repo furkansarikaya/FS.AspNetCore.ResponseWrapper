@@ -1164,7 +1164,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/UserDto"
-            }
+            },
+            "description": "Items on the current page."
           },
           "page": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -1204,7 +1205,8 @@
           "hasPreviousPage": {
             "type": "boolean"
           }
-        }
+        },
+        "description": "Ready-made page of items. Returned from an action, it is wrapped as\n`data: { items: [...] }` with paging values in `metadata.pagination`."
       },
       "PaginationMetadata": {
         "required": [

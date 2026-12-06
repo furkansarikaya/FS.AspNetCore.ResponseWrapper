@@ -66,6 +66,13 @@ jobs:
             dotnet pack "$project" --configuration Release --no-build --output nupkgs
           done
 
+      # Installs the packed .nupkg files into a stand-alone app, builds and runs it. Project references in the test
+      # projects hide packaging mistakes (missing dependencies, build assets that do not reach the consumer).
+      - name: Package smoke test
+        run: |
+          version=$(dotnet msbuild src/FS.AspNetCore.ResponseWrapper/FS.AspNetCore.ResponseWrapper.csproj -getProperty:Version)
+          dotnet run --project tests/PackageSmoke --configuration Release -p:PackageVersion="$version"
+
       - uses: actions/upload-artifact@v7
         with:
           name: nuget-packages

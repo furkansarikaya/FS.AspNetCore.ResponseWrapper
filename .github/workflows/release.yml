@@ -49,6 +49,9 @@ jobs:
             dotnet pack "$project" --configuration Release --no-build --output nupkgs
           done
 
+      - name: Package smoke test
+        run: dotnet run --project tests/PackageSmoke --configuration Release -p:PackageVersion="${GITHUB_REF_NAME#v}"
+
       - name: Log in to nuget.org (Trusted Publishing)
         id: nuget-login
         uses: NuGet/login@v1

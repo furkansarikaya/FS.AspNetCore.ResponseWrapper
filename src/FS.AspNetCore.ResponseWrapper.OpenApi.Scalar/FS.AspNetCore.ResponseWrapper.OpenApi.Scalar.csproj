@@ -7,7 +7,8 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <ProjectReference Include="../FS.AspNetCore.ResponseWrapper.OpenApi/FS.AspNetCore.ResponseWrapper.OpenApi.csproj" />
+    <!-- PrivateAssets="none": Microsoft.AspNetCore.OpenApi build props must reach the app (see the OpenApi csproj). -->
+    <ProjectReference Include="../FS.AspNetCore.ResponseWrapper.OpenApi/FS.AspNetCore.ResponseWrapper.OpenApi.csproj" PrivateAssets="none" />
     <PackageReference Include="Scalar.AspNetCore" />
   </ItemGroup>
 

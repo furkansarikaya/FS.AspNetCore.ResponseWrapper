@@ -1,0 +1,6 @@
+<Project>
+  <!-- Stops the repository's Central Package Management from applying here: versions are set on each reference. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

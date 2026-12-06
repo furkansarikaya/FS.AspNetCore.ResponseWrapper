@@ -8,7 +8,8 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../FS.AspNetCore.ResponseWrapper/FS.AspNetCore.ResponseWrapper.csproj" />
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <!-- PrivateAssets="none": the package's build props enable the interceptors its source generator emits in the app. -->
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" PrivateAssets="none" />
   </ItemGroup>
 
 </Project>
