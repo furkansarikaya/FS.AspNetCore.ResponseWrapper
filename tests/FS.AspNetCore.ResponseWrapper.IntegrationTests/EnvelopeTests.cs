@@ -296,6 +296,47 @@ public sealed class EnvelopeTests
         correlationId.ShouldNotBe(hostile);
     }
 
+    [Theory]
+    [InlineData("X-API-Version", "2.1", "/api/users/5", "2.1")]
+    [InlineData(null, null, "/api/users/5?version=v3", "v3")]
+    [InlineData(null, null, "/api/users/5", "1.0")]
+    public async Task Version_ValidHeaderOrQuery_IsReported(string? header, string? value, string url, string expected)
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync(url, r =>
+        {
+            if (header is not null)
+            {
+                r.Headers.Add(header, value);
+            }
+        });
+
+        response.Json.GetProperty("metadata").GetProperty("version").GetString().ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("/api/users/5?version=%3Cscript%3E")]
+    [InlineData("/api/users/5?version=2%0D%0Ainjected")]
+    public async Task Version_InvalidQueryValue_FallsBackToDefaultApiVersion(string url)
+    {
+        await using var app = await TestApp.StartAsync(o => o.DefaultApiVersion = "1.5");
+
+        var response = await app.GetAsync(url);
+
+        response.Json.GetProperty("metadata").GetProperty("version").GetString().ShouldBe("1.5");
+    }
+
+    [Fact]
+    public async Task Version_OverlongHeader_FallsBackToDefaultApiVersion()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync("/api/users/5", r => r.Headers.Add("X-API-Version", new string('9', 500)));
+
+        response.Json.GetProperty("metadata").GetProperty("version").GetString().ShouldBe("1.0");
+    }
+
     [Fact]
     public async Task Timestamp_ComesFromRegisteredTimeProvider()
     {

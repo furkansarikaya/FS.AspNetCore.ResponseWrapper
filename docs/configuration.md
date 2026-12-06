@@ -39,7 +39,7 @@ Namespace `FS.AspNetCore.ResponseWrapper.Models`.
 | `EnableExecutionTimeTracking` | `true` | Adds `metadata.executionTimeMs`. |
 | `EnableCorrelationId` | `true` | Adds `metadata.correlationId` and returns it as a response header. |
 | `CorrelationIdHeaderName` | `"X-Correlation-ID"` | Request and response header for the correlation id. |
-| `DefaultApiVersion` | `"1.0"` | `metadata.version` when the request has no `X-API-Version` header or `version` query parameter. |
+| `DefaultApiVersion` | `"1.0"` | `metadata.version` when the request has no valid `X-API-Version` header or `version` query parameter (1–64 characters of letters, digits and `-_.:/+=`). |
 | `EnableQueryStatistics` | `false` | Adds `metadata.query` from `HttpContext.Items["QueryStats"]`. |
 | `EnablePaginationMetadata` | `true` | Moves paging values of a recognised page to `metadata.pagination`. |
 | `EnableDuckTypedPagination` | `true` | Recognises pages by their exact shape. See [Pagination](pagination.md). |

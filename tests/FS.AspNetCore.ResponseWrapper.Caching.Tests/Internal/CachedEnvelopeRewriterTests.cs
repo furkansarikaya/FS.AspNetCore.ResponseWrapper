@@ -52,6 +52,24 @@ public sealed class CachedEnvelopeRewriterTests
     }
 
     [Fact]
+    public void TryRewrite_StoredVersion_IsReplacedWithCurrentRequestVersion()
+    {
+        var result = Rewrite("""{"success":true,"metadata":{"version":"2.0","path":"/p"}}""", Fresh with { Cache = null, Version = "3.0" });
+
+        result.ShouldBe("""{"success":true,"metadata":{"version":"3.0","path":"/p"}}""");
+    }
+
+    [Fact]
+    public void TryRewrite_NonStringVersion_IsKept()
+    {
+        const string json = """{"success":true,"metadata":{"version":null}}""";
+
+        var result = Rewrite(json, Fresh with { Cache = null, Version = "3.0" });
+
+        result.ShouldBe(json);
+    }
+
+    [Fact]
     public void TryRewrite_NonNumericExecutionTime_IsKept()
     {
         const string json = """{"success":true,"metadata":{"executionTimeMs":null}}""";

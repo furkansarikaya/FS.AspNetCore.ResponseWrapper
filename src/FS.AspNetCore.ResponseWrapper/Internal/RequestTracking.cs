@@ -12,6 +12,7 @@ namespace FS.AspNetCore.ResponseWrapper.Internal;
 internal sealed class RequestTracking
 {
     private const int MaxCorrelationIdLength = 128;
+    private const int MaxApiVersionLength = 64;
 
     private static readonly SearchValues<char> CorrelationIdChars =
         SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.:/+=");
@@ -73,4 +74,11 @@ internal sealed class RequestTracking
 
     internal static bool IsValidCorrelationId(string value) =>
         value.Length is > 0 and <= MaxCorrelationIdLength && !value.AsSpan().ContainsAnyExcept(CorrelationIdChars);
+
+    /// <summary>
+    /// Whether a client-supplied API version (<c>X-API-Version</c>, <c>?version=</c>) may be echoed in
+    /// <c>metadata.version</c>: same charset as a correlation id, at most <see cref="MaxApiVersionLength"/> characters.
+    /// </summary>
+    internal static bool IsValidApiVersion(string value) =>
+        value.Length is > 0 and <= MaxApiVersionLength && !value.AsSpan().ContainsAnyExcept(CorrelationIdChars);
 }

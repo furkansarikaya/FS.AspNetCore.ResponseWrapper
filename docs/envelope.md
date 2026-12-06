@@ -22,8 +22,11 @@ never changes casing. A property called `Message`, `StatusCode` or `Metadata` on
 
 A value whose declared type is polymorphic (`[JsonPolymorphic]` / `[JsonDerivedType]`, or a resolver that configures
 polymorphism) is serialized as that declared type, so `data` keeps its `$type` discriminator: an action returning
-`Shape`, a `Result<Shape>`, or a Minimal API `TypedResults.Ok<Shape>(...)` gives `"data": { "$type": "circle", ... }`,
-exactly like the unwrapped response.
+`Shape`, a `Result<Shape>`, a Minimal API handler declared as returning `Shape` (or `Task<Shape>`), or
+`TypedResults.Ok<Shape>(...)` gives `"data": { "$type": "circle", ... }`, exactly like the unwrapped response.
+
+A value that already is an envelope — an `ApiResponse<T>` or a class derived from it — is written as it is, never
+wrapped a second time.
 
 The only exception is pagination: a recognised page is split into `data.items` and `metadata.pagination`
 (see [Pagination](pagination.md)). Field selection (`?fields=`, see [Transformation](transformation.md)) prunes
@@ -51,7 +54,7 @@ The only exception is pagination: a recognised page is split into `data.items` a
 | `requestId` | `HttpContext.TraceIdentifier` | — |
 | `timestamp` | `TimeProvider.GetUtcNow()` when the request entered the wrapper | — |
 | `executionTimeMs` | elapsed time measured with `TimeProvider` | `EnableExecutionTimeTracking` (default `true`) |
-| `version` | `X-API-Version` header, else `?version=`, else `DefaultApiVersion` | `DefaultApiVersion` (default `"1.0"`) |
+| `version` | `X-API-Version` header, else `?version=`, else `DefaultApiVersion`; a client value is used only when it is 1–64 characters of `A-Z a-z 0-9 - _ . : / + =` | `DefaultApiVersion` (default `"1.0"`) |
 | `correlationId` | validated incoming header, else the W3C trace id | `EnableCorrelationId` (default `true`), `CorrelationIdHeaderName` |
 | `path`, `method` | the request | — |
 | `pagination` | a recognised page or `IResponseContext.Pagination` | `EnablePaginationMetadata` (default `true`) |
@@ -301,11 +304,14 @@ public interface IResponseTransformer
 {
     bool CanTransform(Type responseType);
     object Transform(object data, HttpContext context);
+    object Transform(object data, Type dataType, HttpContext context) => Transform(data, context);
     ResponseTransformerStage Stage => ResponseTransformerStage.BeforePagination;
 }
 ```
 
-`CanTransform` receives the runtime type of the current value; `Transform` returns the replacement. Example:
+`CanTransform` receives the runtime type of the current value; `Transform` returns the replacement. ResponseWrapper
+calls the overload with `dataType`: the type the data is written as (its declared type when that type is polymorphic,
+see above; otherwise its runtime type). Implement it when your transformer serializes the data itself. Example:
 
 ```csharp
 public sealed class UpperCaseNameTransformer : IResponseTransformer

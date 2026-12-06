@@ -38,6 +38,16 @@ public sealed class FieldSelectionTests
     }
 
     [Fact]
+    public async Task Fields_PolymorphicDeclaredType_KeepsTypeDiscriminator()
+    {
+        await using var app = await StartAsync();
+
+        var response = await app.GetAsync("/api/shape?fields=radius");
+
+        response.Data.GetRawText().ShouldBe("""{"$type":"circle","radius":2}""");
+    }
+
+    [Fact]
     public async Task Fields_NestedPath_SelectsInsideNestedObject()
     {
         await using var app = await StartAsync();

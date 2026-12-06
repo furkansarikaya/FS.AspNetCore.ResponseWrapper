@@ -21,6 +21,7 @@ internal sealed class ResponseWrapperCachingMiddleware(
     ILogger<ResponseWrapperCachingMiddleware> logger)
 {
     private const int MaxCorrelationIdLength = 128;
+    private const int MaxApiVersionLength = 64;
 
     // Same rules as the core RequestTracking, so a hit reports the id a miss would have reported.
     private static readonly SearchValues<char> CorrelationIdChars =
@@ -71,7 +72,8 @@ internal sealed class ResponseWrapperCachingMiddleware(
             state.RequestTime.UtcDateTime,
             correlationId,
             (long)timeProvider.GetElapsedTime(state.StartTimestamp).TotalMilliseconds,
-            _includeCacheMetadata ? new CacheInfo(storedAt.UtcDateTime, AgeSeconds(state.RequestTime, storedAt)) : null);
+            _includeCacheMetadata ? new CacheInfo(storedAt.UtcDateTime, AgeSeconds(state.RequestTime, storedAt)) : null,
+            ResolveApiVersion(context.Request));
 
         if (CacheRequestState.IsJson(response.ContentType) && CachedEnvelopeRewriter.TryRewrite(body.Span, fresh, out var rewritten))
         {
@@ -117,11 +119,27 @@ internal sealed class ResponseWrapperCachingMiddleware(
         }
 
         var incoming = context.Request.Headers[_wrapperOptions.CorrelationIdHeaderName].ToString();
-        if (incoming.Length is > 0 and <= MaxCorrelationIdLength && !incoming.AsSpan().ContainsAnyExcept(CorrelationIdChars))
+        if (IsSafe(incoming, MaxCorrelationIdLength))
         {
             return incoming;
         }
 
         return Activity.Current?.TraceId.ToHexString() ?? context.TraceIdentifier;
     }
+
+    /// <summary>The <c>metadata.version</c> the core would report for this request.</summary>
+    private string ResolveApiVersion(HttpRequest request)
+    {
+        var header = request.Headers["X-API-Version"].ToString();
+        if (IsSafe(header, MaxApiVersionLength))
+        {
+            return header;
+        }
+
+        var query = request.Query["version"].ToString();
+        return IsSafe(query, MaxApiVersionLength) ? query : _wrapperOptions.DefaultApiVersion;
+    }
+
+    private static bool IsSafe(string value, int maxLength) =>
+        value.Length > 0 && value.Length <= maxLength && !value.AsSpan().ContainsAnyExcept(CorrelationIdChars);
 }

@@ -37,7 +37,9 @@ public static class ResponseWrapperEndpointConventionBuilderExtensions
             var filter = factoryContext.ApplicationServices.GetService<ResponseWrapperEndpointFilter>()
                 ?? throw new InvalidOperationException(
                     "WithResponseWrapper() requires ResponseWrapper services. Call services.AddResponseWrapper() at startup.");
-            return context => filter.InvokeAsync(context, next);
+            // Read once per endpoint when it is built: the declared type of a plain returned value.
+            var returnType = ResponseWrapperEndpointFilter.DeclaredReturnType(factoryContext.MethodInfo);
+            return context => filter.InvokeAsync(context, next, returnType);
         });
         return builder;
     }

@@ -9,14 +9,15 @@ internal readonly record struct FreshMetadata(
     DateTime Timestamp,
     string? CorrelationId,
     long ExecutionTimeMs,
-    CacheInfo? Cache);
+    CacheInfo? Cache,
+    string? Version = null);
 
 /// <summary>The <c>metadata.cache</c> block of a hit.</summary>
 internal readonly record struct CacheInfo(DateTime StoredAt, long AgeSeconds);
 
 /// <summary>
 /// Replaces the per-request fields of a cached envelope's root <c>metadata</c> object (<c>requestId</c>, <c>timestamp</c>,
-/// <c>correlationId</c>, <c>executionTimeMs</c>) and adds <c>metadata.cache</c>. Works on the raw bytes: only those values
+/// <c>correlationId</c>, <c>executionTimeMs</c>, <c>version</c>) and adds <c>metadata.cache</c>. Works on the raw bytes: only those values
 /// are spliced, every other byte (including all of <c>data</c>) is copied unchanged. Fields absent from the cached
 /// envelope are not added, so host options that turned them off stay respected.
 /// </summary>
@@ -29,6 +30,7 @@ internal static class CachedEnvelopeRewriter
         Timestamp,
         CorrelationId,
         ExecutionTimeMs,
+        Version,
         Cache,
     }
 
@@ -116,6 +118,7 @@ internal static class CachedEnvelopeRewriter
                 Field.Timestamp => Write(w => w.WriteStringValue(fresh.Timestamp)),
                 Field.CorrelationId when fresh.CorrelationId is { } correlationId => Write(w => w.WriteStringValue(correlationId)),
                 Field.ExecutionTimeMs when tokenType == JsonTokenType.Number => Write(w => w.WriteNumberValue(fresh.ExecutionTimeMs)),
+                Field.Version when fresh.Version is { } version && tokenType == JsonTokenType.String => Write(w => w.WriteStringValue(version)),
                 Field.Cache when fresh.Cache is { } cache => WriteCache(cache, pascalCase, withName: false),
                 _ => null,
             };
@@ -156,6 +159,11 @@ internal static class CachedEnvelopeRewriter
         if (JsonNames.Equals(ref reader, "executionTimeMs"u8))
         {
             return Field.ExecutionTimeMs;
+        }
+
+        if (JsonNames.Equals(ref reader, "version"u8))
+        {
+            return Field.Version;
         }
 
         return JsonNames.Equals(ref reader, "cache"u8) ? Field.Cache : Field.Other;

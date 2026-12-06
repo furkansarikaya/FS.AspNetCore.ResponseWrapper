@@ -54,6 +54,23 @@ public sealed class CacheHitTests
     }
 
     [Fact]
+    public async Task Get_CacheHit_ReportsVersionOfCurrentRequest()
+    {
+        await using var app = await CachingTestApp.StartAsync();
+        var miss = await app.GetAsync("/api/cached/products", r => r.Headers.Add("X-API-Version", "2.0"));
+
+        var hit = await app.GetAsync("/api/cached/products", r => r.Headers.Add("X-API-Version", "3.0"));
+        var hitWithoutHeader = await app.GetAsync("/api/cached/products");
+        var hitWithInvalidHeader = await app.GetAsync("/api/cached/products", r => r.Headers.Add("X-API-Version", "<b>"));
+
+        app.Calls.Count.ShouldBe(1);
+        miss.Metadata.GetProperty("version").GetString().ShouldBe("2.0");
+        hit.Metadata.GetProperty("version").GetString().ShouldBe("3.0");
+        hitWithoutHeader.Metadata.GetProperty("version").GetString().ShouldBe("1.0");
+        hitWithInvalidHeader.Metadata.GetProperty("version").GetString().ShouldBe("1.0");
+    }
+
+    [Fact]
     public async Task Get_CacheHit_RefreshesCorrelationIdInBodyAndHeader()
     {
         await using var app = await CachingTestApp.StartAsync();

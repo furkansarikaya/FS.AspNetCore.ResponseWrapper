@@ -58,14 +58,15 @@ internal sealed class ResponseMetadataBuilder(
 
     private string ResolveApiVersion(HttpRequest request)
     {
+        // Client-supplied values are echoed only when they look like a version (length and charset).
         var header = request.Headers["X-API-Version"].ToString();
-        if (!string.IsNullOrEmpty(header))
+        if (RequestTracking.IsValidApiVersion(header))
         {
             return header;
         }
 
         var query = request.Query["version"].ToString();
-        return string.IsNullOrEmpty(query) ? _options.DefaultApiVersion : query;
+        return RequestTracking.IsValidApiVersion(query) ? query : _options.DefaultApiVersion;
     }
 
     private async ValueTask<Dictionary<string, object>?> BuildAdditionalAsync(

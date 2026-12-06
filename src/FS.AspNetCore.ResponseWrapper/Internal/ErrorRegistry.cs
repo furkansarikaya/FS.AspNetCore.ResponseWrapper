@@ -33,6 +33,14 @@ internal sealed class ErrorRegistry(IOptions<ResponseWrapperOptions> options, Er
     {
         ArgumentNullException.ThrowIfNull(exception);
 
+        // Blocking on a task (.Result, .Wait()) wraps the real failure: a single inner exception, at any nesting
+        // depth, is described as itself. Several inner exceptions have no single status and stay a 500.
+        if (exception is AggregateException aggregate
+            && aggregate.Flatten().InnerExceptions is [var single])
+        {
+            exception = single;
+        }
+
         var (registeredType, mapping) = ResolveRegistration(exception.GetType());
         var status = mapping is null ? StatusCodes.Status500InternalServerError : mapping.StatusOf?.Invoke(exception) ?? mapping.HttpStatus;
         var code = OwnCode(exception) ?? mapping?.Code ?? DefaultCode(status);

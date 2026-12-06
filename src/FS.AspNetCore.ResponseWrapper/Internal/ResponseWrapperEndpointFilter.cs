@@ -40,7 +40,16 @@ internal sealed class ResponseWrapperEndpointFilter(
     private readonly ConcurrentDictionary<Type, Type?> _valueTypes = new();
     private readonly DeclaredTypeRule _declaredTypes = new(() => jsonOptions.Value.SerializerOptions);
 
-    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    /// <param name="context">The invocation.</param>
+    /// <param name="next">The rest of the pipeline.</param>
+    /// <param name="returnType">
+    /// The handler's declared return type (see <see cref="DeclaredReturnType"/>), so a plain value keeps a polymorphic
+    /// declared type as the framework would have serialized it.
+    /// </param>
+    public async ValueTask<object?> InvokeAsync(
+        EndpointFilterInvocationContext context,
+        EndpointFilterDelegate next,
+        Type? returnType = null)
     {
         var httpContext = context.HttpContext;
         var endpoint = httpContext.GetEndpoint();
@@ -64,11 +73,27 @@ internal sealed class ResponseWrapperEndpointFilter(
             IResultEnvelope => result, // Result / Result<T> write themselves as envelopes.
             EnvelopeHttpResult or ErrorHttpResult => result, // Already wrapped by this filter on the group or route.
             IResult httpResult => await WrapHttpResultAsync(httpResult, httpContext),
-            _ => await WrapValueAsync(result, httpContext),
+            _ => await WrapValueAsync(result, httpContext, returnType),
         };
     }
 
-    private async ValueTask<object> WrapValueAsync(object value, HttpContext httpContext)
+    /// <summary>
+    /// The type a handler declares for the value it returns: <c>T</c> of <c>Task&lt;T&gt;</c> / <c>ValueTask&lt;T&gt;</c>,
+    /// else the return type; <c>null</c> for <c>void</c>, <c>Task</c> and <c>ValueTask</c>. Called once per endpoint.
+    /// </summary>
+    internal static Type? DeclaredReturnType(MethodInfo method)
+    {
+        var type = method.ReturnType;
+        if (type.IsGenericType
+            && (type.GetGenericTypeDefinition() == typeof(Task<>) || type.GetGenericTypeDefinition() == typeof(ValueTask<>)))
+        {
+            return type.GetGenericArguments()[0];
+        }
+
+        return type == typeof(void) || type == typeof(Task) || type == typeof(ValueTask) ? null : type;
+    }
+
+    private async ValueTask<object> WrapValueAsync(object value, HttpContext httpContext, Type? returnType)
     {
         if (!_options.WrapSuccessResponses
             || composer.IsEnvelope(value)
@@ -77,7 +102,11 @@ internal sealed class ResponseWrapperEndpointFilter(
             return value;
         }
 
-        var envelope = await composer.ComposeSuccessAsync(value, httpContext);
+        var envelope = await composer.ComposeSuccessAsync(
+            value,
+            httpContext,
+            declaredType: returnType,
+            keepDeclaredType: _declaredTypes.KeepsDeclaredType(returnType, value));
         return new EnvelopeHttpResult(envelope, StatusCodes.Status200OK, location: null);
     }
 

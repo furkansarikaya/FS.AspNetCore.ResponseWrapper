@@ -208,6 +208,20 @@ public interface IResponseTransformer
     object Transform(object data, HttpContext context);
 
     /// <summary>
+    /// Transforms <paramref name="data"/> knowing the type it is serialized as. ResponseWrapper calls this overload; the
+    /// default implementation calls <see cref="Transform(object, HttpContext)"/>.
+    /// </summary>
+    /// <param name="data">The data to transform.</param>
+    /// <param name="dataType">
+    /// The type <paramref name="data"/> is written as: its declared type when that type has a polymorphic JSON contract
+    /// (so a type discriminator such as <c>$type</c> is written), otherwise its runtime type. A transformer that
+    /// serializes the data itself should use this type rather than <c>data.GetType()</c>.
+    /// </param>
+    /// <param name="context">The current request.</param>
+    /// <returns>The transformed data.</returns>
+    object Transform(object data, Type dataType, HttpContext context) => Transform(data, context);
+
+    /// <summary>
     /// When the transformer runs. <see cref="ResponseTransformerStage.BeforePagination"/> (default) sees the value the
     /// endpoint returned; <see cref="ResponseTransformerStage.AfterPagination"/> sees a page as its
     /// <see cref="Models.Paging.CleanPagedResult{T}"/> (the future <c>data</c>), after <c>metadata.pagination</c> was taken.

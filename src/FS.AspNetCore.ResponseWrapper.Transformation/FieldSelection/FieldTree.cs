@@ -32,7 +32,10 @@ internal sealed class FieldTree
         return root;
     }
 
-    /// <summary>Removes unselected properties in place; arrays apply the selection to every element.</summary>
+    /// <summary>
+    /// Removes unselected properties in place; arrays apply the selection to every element. Metadata properties
+    /// (names starting with <c>$</c>, such as the <c>$type</c> discriminator) are always kept.
+    /// </summary>
     public void Apply(JsonNode? node)
     {
         switch (node)
@@ -50,7 +53,11 @@ internal sealed class FieldTree
                 {
                     if (!_children.TryGetValue(name, out var child))
                     {
-                        obj.Remove(name);
+                        // System.Text.Json metadata ($type, $id, $ref) describes the object itself and is kept.
+                        if (!name.StartsWith('$'))
+                        {
+                            obj.Remove(name);
+                        }
                     }
                     else
                     {

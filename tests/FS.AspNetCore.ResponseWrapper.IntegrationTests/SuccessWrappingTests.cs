@@ -32,6 +32,17 @@ public sealed class SuccessWrappingTests
     }
 
     [Fact]
+    public async Task Get_SubclassOfApiResponse_IsNotWrappedAgain()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync("/api/envelope/derived-envelope");
+
+        response.Json.GetProperty("message").GetString().ShouldBe("own");
+        response.Json.GetProperty("data").GetRawText().ShouldBe("""{"id":1,"name":"Ada"}""");
+    }
+
+    [Fact]
     public async Task Get_ListOfPolymorphicType_KeepsTypeDiscriminator()
     {
         await using var app = await TestApp.StartAsync();

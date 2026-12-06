@@ -15,6 +15,9 @@ public sealed record HttpLog(string Url, int StatusCode);
 
 public sealed record FileDto(string Name, Dictionary<string, string> Metadata);
 
+/// <summary>An application envelope type derived from <see cref="ApiResponse{T}"/>.</summary>
+public sealed class UserEnvelope : ApiResponse<UserDto>;
+
 [JsonPolymorphic]
 [JsonDerivedType(typeof(Circle), "circle")]
 public abstract record Shape;
@@ -60,6 +63,9 @@ public sealed class EnvelopeController(IResponseContext responseContext) : Contr
 {
     [HttpGet("comments")]
     public List<Comment> Comments() => [new(1, "first"), new(2, "second")];
+
+    [HttpGet("derived-envelope")]
+    public UserEnvelope DerivedEnvelope() => new() { Success = true, Data = new UserDto(1, "Ada"), Message = "own" };
 
     [HttpGet("shape")]
     public Shape GetShape() => new Circle(2);

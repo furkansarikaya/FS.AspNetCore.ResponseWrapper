@@ -58,6 +58,9 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
   the same shape: `ApiResponseOf{T}`, `ApiResponseOfPageOf{Item}`, `ApiErrorResponse`, ProblemDetails mode, optional 500
   (`ResponseWrapperOpenApiOptions.DocumentServerError`). Scalar: `MapResponseWrapperScalar()`,
   `ScalarOptions.WithResponseWrapperDefaults()`.
+- Core: `IResponseTransformer.Transform(object data, Type dataType, HttpContext context)`, a default interface method
+  that receives the type the data is written as (its declared type when that type is polymorphic). ResponseWrapper calls
+  it; the default forwards to `Transform(data, context)`.
 
 ### Changed
 
@@ -164,8 +167,15 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
 - Extensions: the `Minimal` preset crashed, `serviceName` was ignored, and presets called `AddResponseWrapper`
   repeatedly.
 - Data whose declared type is polymorphic (`[JsonPolymorphic]` / `[JsonDerivedType]`) lost its `$type` discriminator in
-  the envelope: it was serialized as its runtime type. MVC actions, `Result<T>` and Minimal API typed results now keep
-  the declared type, as the unwrapped response does.
+  the envelope: it was serialized as its runtime type. MVC actions, `Result<T>`, Minimal API typed results and Minimal
+  API handlers declared as returning the type (or `Task<T>` / `ValueTask<T>`) now keep the declared type, as the
+  unwrapped response does. `?fields=` serializes the declared type too and always keeps `$`-prefixed metadata
+  properties such as `$type`.
+- A class derived from `ApiResponse<T>` returned by an endpoint was wrapped in a second envelope.
+- An `AggregateException` (from `.Result` / `.Wait()`) was always a 500; with a single inner exception (at any nesting
+  depth) it now maps like that exception. Several inner exceptions stay a 500.
+- Caching: a hit reported the `metadata.version` of the request that filled the cache; it now reports the current
+  request's version.
 - Exception error envelopes for MVC actions were serialized with the Minimal API `JsonOptions`, so an application with
   `AddJsonOptions(...)` (for example PascalCase) got differently named success and error envelopes.
 - `ErrorFormat = ProblemDetails`: an application's `ProblemDetails` result lost its `type`, `instance` and extension
@@ -192,6 +202,8 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
   `EchoedRequestHeaders`).
 - The incoming correlation id is validated (1–128 characters of `[A-Za-z0-9-_.:/+=]`) before it is echoed; otherwise
   the W3C trace id is used.
+- `metadata.version` from `X-API-Version` / `?version=` is validated (1–64 characters of `[A-Za-z0-9-_.:/+=]`) before it
+  is echoed; otherwise `DefaultApiVersion` is used.
 - 500 responses never contain exception text, including `ApplicationException` and `UnauthorizedAccessException`.
 - Caching never serves or stores authenticated responses unless `VaryByUser` is set, then keys entries by a SHA-256 hash
   of the user id; error envelopes, `Set-Cookie` responses and `no-store`/`private` responses are never cached.

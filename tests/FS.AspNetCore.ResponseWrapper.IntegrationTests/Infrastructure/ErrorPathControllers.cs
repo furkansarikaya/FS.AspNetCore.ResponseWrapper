@@ -32,6 +32,10 @@ public sealed class ErrorPathsController(IResponseContext responseContext) : Con
     [HttpGet("not-found-empty")]
     public IActionResult NotFoundEmpty() => NotFound();
 
+    [HttpGet("blocking-not-found")]
+    public UserDto BlockingNotFound() =>
+        Task.FromException<UserDto>(new Exceptions.NotFoundException("User", 5)).Result;
+
     [HttpGet("typed-problem")]
     public IActionResult TypedProblem()
     {

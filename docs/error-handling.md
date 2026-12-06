@@ -161,6 +161,13 @@ A 500 response never contains exception text:
 
 The exception, with its stack trace, is logged at `Error` level. 4xx exceptions are logged at `Debug`.
 
+### `AggregateException`
+
+Blocking on a task (`task.Result`, `task.Wait()`) throws an `AggregateException` around the real failure. When it holds
+exactly one exception — at any nesting depth (`Flatten()`) — the response is described as that inner exception, so a
+`NotFoundException` behind `.Result` is still a 404 `NOT_FOUND`. An `AggregateException` with several inner exceptions
+has no single status and is a 500 `INTERNAL_ERROR`.
+
 ## Custom mappings
 
 Register your own exception types — or change built-in ones — on the options:

@@ -59,6 +59,32 @@ public sealed class ErrorRegistryTests
     }
 
     [Fact]
+    public void Describe_AggregateWithSingleNestedInner_MapsLikeInnerException()
+    {
+        var registry = Create();
+        var exception = new AggregateException(new AggregateException(new NotFoundException("User", 5)));
+
+        var error = registry.Describe(exception);
+
+        error.HttpStatus.ShouldBe(404);
+        error.Code.ShouldBe("NOT_FOUND");
+        error.Errors.ShouldBe([new NotFoundException("User", 5).Message]);
+        error.ErrorType.ShouldBe(typeof(NotFoundException).FullName);
+    }
+
+    [Fact]
+    public void Describe_AggregateWithSeveralInners_Returns500()
+    {
+        var registry = Create();
+        var exception = new AggregateException(new NotFoundException("a"), new ConflictException("b"));
+
+        var error = registry.Describe(exception);
+
+        error.HttpStatus.ShouldBe(500);
+        error.Code.ShouldBe("INTERNAL_ERROR");
+    }
+
+    [Fact]
     public void Describe_ArgumentNullException_UsesArgumentExceptionMapping()
     {
         var registry = Create();

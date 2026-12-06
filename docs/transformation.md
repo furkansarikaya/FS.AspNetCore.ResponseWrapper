@@ -141,7 +141,10 @@ With `EnableFieldSelection = true`, clients can ask for a subset of `data`:
 - Arrays apply the selection to each element. A page keeps `metadata.pagination` and the selection applies to each item
   (`?fields=name` on a page returns `{ "items": [{ "name": ... }] }`).
 - The data is selected after it has been serialized with the endpoint's JSON options, so converters, naming and masking
-  are the same as in the full response.
+  are the same as in the full response. A polymorphic declared type is serialized as that type, and metadata
+  properties whose names start with `$` (the `$type` discriminator, `$id`, `$ref`) are always kept, so
+  `?fields=radius` on a `Shape` returns `{ "$type": "circle", "radius": 2 }`. A discriminator renamed with
+  `TypeDiscriminatorPropertyName` (not starting with `$`) must be selected like any other field.
 - Unknown fields are ignored: a field can legitimately be absent (a `null` omitted by the serializer, a derived type).
 - An empty parameter returns every field.
 - Only wrapped success responses are affected; `metadata` and error responses are never pruned.

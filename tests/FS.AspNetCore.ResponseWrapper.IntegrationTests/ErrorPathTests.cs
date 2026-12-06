@@ -661,6 +661,18 @@ public sealed class ErrorPathTests
         response.Json.GetProperty("code").GetString().ShouldBe("NOT_FOUND");
     }
 
+    [Fact]
+    public async Task BlockingTaskResult_AggregateOfNotFound_Returns404Envelope()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var response = await app.GetAsync($"{Base}/blocking-not-found");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        response.Json.GetProperty("success").GetBoolean().ShouldBeFalse();
+        response.Json.GetProperty("statusCode").GetString().ShouldBe("NOT_FOUND");
+    }
+
     [Theory]
     [InlineData(ErrorPipeline.ExceptionHandler)]
     [InlineData(ErrorPipeline.LegacyMiddleware)]

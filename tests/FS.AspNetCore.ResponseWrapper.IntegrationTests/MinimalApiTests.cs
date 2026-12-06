@@ -52,6 +52,26 @@ public sealed class MinimalApiTests
     }
 
     [Fact]
+    public async Task WithResponseWrapper_HandlerReturningPolymorphicType_KeepsTypeDiscriminator()
+    {
+        await using var app = await StartAsync(api =>
+        {
+            api.MapGet("/shape-plain", Shape () => new Circle(2));
+            api.MapGet("/shape-async", async Task<Shape> () =>
+            {
+                await Task.Yield();
+                return new Circle(3);
+            });
+        });
+
+        var plain = await app.GetAsync($"{Api}/shape-plain");
+        var awaited = await app.GetAsync($"{Api}/shape-async");
+
+        plain.Json.GetProperty("data").GetRawText().ShouldBe("""{"$type":"circle","radius":2}""");
+        awaited.Json.GetProperty("data").GetRawText().ShouldBe("""{"$type":"circle","radius":3}""");
+    }
+
+    [Fact]
     public async Task Result_PolymorphicValueType_KeepsTypeDiscriminator()
     {
         await using var app = await StartAsync(api => api.MapGet("/shape-result", () => Result<Shape>.Success(new Circle(2))));

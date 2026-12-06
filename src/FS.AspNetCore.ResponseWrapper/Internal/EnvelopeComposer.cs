@@ -62,7 +62,10 @@ internal sealed class EnvelopeComposer(
         bool keepDeclaredType = false)
     {
         var responseContext = httpContext.RequestServices.GetService<IResponseContext>();
-        var data = value is null ? null : ApplyTransformers(value, httpContext, ResponseTransformerStage.BeforePagination);
+        var valueType = keepDeclaredType && declaredType is not null ? declaredType : value?.GetType();
+        var data = value is null
+            ? null
+            : ApplyTransformers(value, value, valueType!, httpContext, ResponseTransformerStage.BeforePagination);
 
         PaginationMetadata? pagination = null;
         if (data is not null
@@ -75,7 +78,7 @@ internal sealed class EnvelopeComposer(
 
         if (data is not null)
         {
-            data = ApplyTransformers(data, httpContext, ResponseTransformerStage.AfterPagination);
+            data = ApplyTransformers(data, value, valueType!, httpContext, ResponseTransformerStage.AfterPagination);
         }
 
         var parts = new EnvelopeParts(
@@ -134,13 +137,23 @@ internal sealed class EnvelopeComposer(
         return GetPlan(data?.GetType() ?? typeof(object)).Create(parts);
     }
 
-    private object ApplyTransformers(object data, HttpContext httpContext, ResponseTransformerStage stage)
+    /// <summary>
+    /// Runs the transformers of <paramref name="stage"/>. While the data is still the original <paramref name="value"/>
+    /// its type is <paramref name="valueType"/> (the declared type when that one is kept); once replaced, the runtime type.
+    /// </summary>
+    private object ApplyTransformers(
+        object data,
+        object? value,
+        Type valueType,
+        HttpContext httpContext,
+        ResponseTransformerStage stage)
     {
         foreach (var transformer in _options.ResponseTransformers)
         {
             if (transformer.Stage == stage && transformer.CanTransform(data.GetType()))
             {
-                data = transformer.Transform(data, httpContext);
+                var dataType = ReferenceEquals(data, value) ? valueType : data.GetType();
+                data = transformer.Transform(data, dataType, httpContext);
             }
         }
 
@@ -149,9 +162,23 @@ internal sealed class EnvelopeComposer(
 
     private TypePlan GetPlan(Type dataType) =>
         _plans.GetOrAdd(dataType, static type =>
-            type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ApiResponse<>)
+            IsApiResponse(type)
                 ? TypePlan.ForEnvelope(type)
                 : CreatePlanMethod.MakeGenericMethod(type).CreateDelegate<Func<TypePlan>>()());
+
+    /// <summary>An <see cref="ApiResponse{T}"/> or a class derived from one (an application's own envelope type).</summary>
+    private static bool IsApiResponse(Type type)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(ApiResponse<>))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static TypePlan CreatePlan<T>() => new(
         typeof(T).Name,

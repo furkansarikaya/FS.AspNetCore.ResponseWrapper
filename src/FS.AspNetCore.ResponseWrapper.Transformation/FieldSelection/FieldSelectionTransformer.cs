@@ -24,7 +24,9 @@ internal sealed class FieldSelectionTransformer(
 
     public bool CanTransform(Type responseType) => options.Value.EnableFieldSelection;
 
-    public object Transform(object data, HttpContext context)
+    public object Transform(object data, HttpContext context) => Transform(data, data.GetType(), context);
+
+    public object Transform(object data, Type dataType, HttpContext context)
     {
         var settings = options.Value;
         if (!context.Request.Query.TryGetValue(settings.FieldSelectionParameterName, out var values)
@@ -39,7 +41,9 @@ internal sealed class FieldSelectionTransformer(
             settings.MaxSelectedFields,
             settings.MaxFieldDepth);
 
-        var node = JsonSerializer.SerializeToNode(data, data.GetType(), JsonOptionsFor(context));
+        // The declared type when ResponseWrapper keeps it (polymorphic contract), so the discriminator is written.
+        var serializedType = dataType.IsInstanceOfType(data) ? dataType : data.GetType();
+        var node = JsonSerializer.SerializeToNode(data, serializedType, JsonOptionsFor(context));
         if (node is not (JsonObject or JsonArray))
         {
             return data;

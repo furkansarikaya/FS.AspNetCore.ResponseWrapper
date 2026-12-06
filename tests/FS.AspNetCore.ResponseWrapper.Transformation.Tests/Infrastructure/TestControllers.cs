@@ -4,6 +4,12 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace FS.AspNetCore.ResponseWrapper.Transformation.Tests.Infrastructure;
 
+[System.Text.Json.Serialization.JsonPolymorphic]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(Circle), "circle")]
+public abstract record Shape(string Name);
+
+public sealed record Circle(string Name, double Radius) : Shape(Name);
+
 public sealed class Address
 {
     public string City { get; set; } = "";
@@ -82,6 +88,9 @@ public sealed class TransformationController : ControllerBase
 {
     [HttpGet("customer")]
     public Customer Customer() => Samples.Ada();
+
+    [HttpGet("shape")]
+    public Shape Shape() => new Circle("wheel", 2);
 
     [HttpGet("customer-without-address")]
     public Customer CustomerWithoutAddress()

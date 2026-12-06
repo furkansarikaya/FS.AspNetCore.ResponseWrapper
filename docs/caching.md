@@ -2,8 +2,10 @@
 
 `FS.AspNetCore.ResponseWrapper.Caching` caches wrapped responses with
 [ASP.NET Core Output Caching](https://learn.microsoft.com/aspnet/core/performance/caching/output). A cache hit returns
-the stored `data` byte for byte, but with fresh request metadata — its own `requestId`, `timestamp`, `correlationId` and
-`executionTimeMs` — plus a `metadata.cache` block.
+the stored `data` byte for byte, but with fresh request metadata — its own `requestId`, `timestamp`, `correlationId`,
+`executionTimeMs` and `version` (from the request's `X-API-Version` / `?version=`, validated as in the core) — plus a
+`metadata.cache` block. The cache key does not vary on `X-API-Version`: if `data` differs per version, add
+`VaryByHeader("X-API-Version")` to the endpoint's Output Caching policy.
 
 ```bash
 dotnet add package FS.AspNetCore.ResponseWrapper.Caching
