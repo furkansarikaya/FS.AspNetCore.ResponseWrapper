@@ -52,14 +52,43 @@ public sealed class SchemaNamesTests
     [Theory]
     [InlineData(JsonObjectType.String, null, "String")]
     [InlineData(JsonObjectType.String, JsonFormatStrings.DateTime, "DateTime")]
-    [InlineData(JsonObjectType.Integer, null, "Integer")]
-    [InlineData(JsonObjectType.Integer, JsonFormatStrings.Integer, "Integer")]
-    [InlineData(JsonObjectType.Integer, JsonFormatStrings.Long, "Long")]
-    [InlineData(JsonObjectType.Number, null, "Number")]
+    [InlineData(JsonObjectType.Integer, null, "Int32")]
+    [InlineData(JsonObjectType.Integer, JsonFormatStrings.Integer, "Int32")]
+    [InlineData(JsonObjectType.Integer, JsonFormatStrings.Long, "Int64")]
+    [InlineData(JsonObjectType.Number, null, "Double")]
     [InlineData(JsonObjectType.Boolean, null, "Boolean")]
     [InlineData(JsonObjectType.Object, null, "Object")]
     [InlineData(JsonObjectType.None, null, "Object")]
     [InlineData(JsonObjectType.String | JsonObjectType.Null, null, "String")]
     public void Of_Primitive_ReturnsTypeName(JsonObjectType type, string? format, string expected) =>
         SchemaNames.Of(new JsonSchema { Type = type, Format = format }, Document).ShouldBe(expected);
+
+    [Theory]
+    [InlineData(typeof(int), JsonObjectType.Integer, null, "Int32")]
+    [InlineData(typeof(long), JsonObjectType.Integer, JsonFormatStrings.Long, "Int64")]
+    [InlineData(typeof(int?), JsonObjectType.Integer, null, "Int32")]
+    [InlineData(typeof(short), JsonObjectType.Integer, null, "Int16")]
+    [InlineData(typeof(decimal), JsonObjectType.Number, JsonFormatStrings.Decimal, "Decimal")]
+    [InlineData(typeof(float), JsonObjectType.Number, JsonFormatStrings.Float, "Single")]
+    [InlineData(typeof(Guid), JsonObjectType.String, JsonFormatStrings.Guid, "Guid")]
+    [InlineData(typeof(DateTimeOffset), JsonObjectType.String, JsonFormatStrings.DateTime, "DateTimeOffset")]
+    [InlineData(typeof(bool), JsonObjectType.Boolean, null, "Boolean")]
+    public void Of_PrimitiveWithClrType_ReturnsClrTypeName(Type clrType, JsonObjectType type, string? format, string expected) =>
+        SchemaNames.Of(new JsonSchema { Type = type, Format = format }, Document, clrType).ShouldBe(expected);
+
+    [Fact]
+    public void Of_ListOfPrimitiveWithClrType_ReturnsListOfClrTypeName() =>
+        SchemaNames.Of(
+                new JsonSchema { Type = JsonObjectType.Array, Item = new JsonSchema { Type = JsonObjectType.Integer, Format = JsonFormatStrings.Long } },
+                Document,
+                typeof(List<long>))
+            .ShouldBe("ListOfInt64");
+
+    [Fact]
+    public void Of_DictionaryOfPrimitiveWithClrType_ReturnsDictionaryOfClrTypeName() =>
+        SchemaNames.Of(
+                new JsonSchema { Type = JsonObjectType.Object, AdditionalPropertiesSchema = new JsonSchema { Type = JsonObjectType.Integer } },
+                Document,
+                typeof(Dictionary<string, int>))
+            .ShouldBe("DictionaryOfInt32");
 }

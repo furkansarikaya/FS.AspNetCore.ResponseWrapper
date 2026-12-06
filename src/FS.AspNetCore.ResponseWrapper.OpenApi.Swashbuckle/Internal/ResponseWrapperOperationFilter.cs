@@ -1,9 +1,11 @@
 using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
 using FS.AspNetCore.ResponseWrapper.Endpoints;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.SwaggerGen;
@@ -54,6 +56,24 @@ internal sealed class ResponseWrapperOperationFilter(
 
     private void WrapSuccess(OpenApiOperation operation, OperationFilterContext context, EnvelopeSchemas schemas)
     {
+        if (ReturnsValuelessResult(context.ApiDescription))
+        {
+            // Result.Success() is written as an envelope with null data; the generator sees no body at all.
+            foreach (var (key, value) in operation.Responses!.ToArray())
+            {
+                if (int.TryParse(key, CultureInfo.InvariantCulture, out var status) && status is >= 200 and < 300 and not 204
+                    && value is OpenApiResponse { Content: not { Count: > 0 } } response)
+                {
+                    response.Content = new Dictionary<string, IOpenApiMediaType>
+                    {
+                        [JsonContentType] = new OpenApiMediaType { Schema = schemas.Success("ApiResponseOfVoid", EnvelopeSchemas.NoData()) },
+                    };
+                }
+            }
+
+            return;
+        }
+
         foreach (var responseType in context.ApiDescription.SupportedResponseTypes)
         {
             var type = responseType.Type;
@@ -66,15 +86,17 @@ internal sealed class ResponseWrapperOperationFilter(
                 continue;
             }
 
-            // An action that already returns the envelope is written as-is by the runtime: document its data like any other T.
-            if (IsEnvelope(type))
+            // An action that already returns the envelope is written as-is by the runtime: no page reshaping, and its
+            // data is documented like any other T.
+            var asIs = EnvelopeDataOf(type) is not null;
+            if (EnvelopeDataOf(type) is { } envelopeData)
             {
-                type = type.GetGenericArguments()[0];
+                type = envelopeData;
             }
 
             IOpenApiSchema data;
             string id;
-            if (ResponseWrapperEndpoints.GetPageItemType(type, _wrapper) is { } itemType)
+            if (!asIs && ResponseWrapperEndpoints.GetPageItemType(type, _wrapper) is { } itemType)
             {
                 var item = context.SchemaGenerator.GenerateSchema(itemType, context.SchemaRepository);
                 data = schemas.Page(item);
@@ -89,6 +111,7 @@ internal sealed class ResponseWrapperOperationFilter(
             var envelope = schemas.Success(id, data);
             foreach (var mediaType in content.Keys.ToArray())
             {
+                EnvelopeSchemas.Replaced(context.SchemaRepository, content[mediaType].Schema);
                 content[mediaType] = new OpenApiMediaType { Schema = envelope };
             }
         }
@@ -101,6 +124,11 @@ internal sealed class ResponseWrapperOperationFilter(
         {
             if (value is OpenApiResponse response && int.TryParse(key, CultureInfo.InvariantCulture, out var status) && status >= 400)
             {
+                foreach (var media in response.Content?.Values ?? [])
+                {
+                    EnvelopeSchemas.Replaced(context.SchemaRepository, media.Schema);
+                }
+
                 response.Content = ErrorContent(status, problemFormat, context, schemas);
             }
         }
@@ -109,7 +137,7 @@ internal sealed class ResponseWrapperOperationFilter(
         {
             operation.Responses.Add("500", new OpenApiResponse
             {
-                Description = "Internal Server Error",
+                Description = EnvelopeTexts.InternalServerError,
                 Content = ErrorContent(500, problemFormat, context, schemas),
             });
         }
@@ -137,10 +165,39 @@ internal sealed class ResponseWrapperOperationFilter(
         return ResponseWrapperEndpoints.IsExcludedPath(path, _wrapper);
     }
 
+    /// <summary>Whether the endpoint returns the non-generic <see cref="Errors.Result"/> (directly, or as a task of it).</summary>
+    private static bool ReturnsValuelessResult(Microsoft.AspNetCore.Mvc.ApiExplorer.ApiDescription api)
+    {
+        var method = api.ActionDescriptor is ControllerActionDescriptor controller
+            ? controller.MethodInfo
+            : api.ActionDescriptor.EndpointMetadata?.OfType<MethodInfo>().FirstOrDefault();
+        var type = method?.ReturnType;
+        if (type is { IsGenericType: true } && type.GetGenericTypeDefinition() is var definition
+            && (definition == typeof(Task<>) || definition == typeof(ValueTask<>)))
+        {
+            type = type.GetGenericArguments()[0];
+        }
+
+        return type == typeof(Errors.Result);
+    }
+
     private bool IsExcludedType(Type type) => _wrapper.ExcludedTypes.Any(excluded => excluded.IsAssignableFrom(type));
 
-    private static bool IsEnvelope(Type type) =>
-        type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ApiResponse<>);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, Type?> EnvelopeData = new();
+
+    /// <summary>The <c>T</c> of <c>ApiResponse&lt;T&gt;</c> when <paramref name="type"/> is, or derives from, it; otherwise <see langword="null"/>.</summary>
+    private static Type? EnvelopeDataOf(Type type) => EnvelopeData.GetOrAdd(type, static t =>
+    {
+        for (var current = t; current is not null; current = current.BaseType)
+        {
+            if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(ApiResponse<>))
+            {
+                return current.GetGenericArguments()[0];
+            }
+        }
+
+        return null;
+    });
 
     // Same naming as the generator's own ids, with collections spelled out: List<UserDto> -> ListOfUserDto.
     private string NameOf(Type type)

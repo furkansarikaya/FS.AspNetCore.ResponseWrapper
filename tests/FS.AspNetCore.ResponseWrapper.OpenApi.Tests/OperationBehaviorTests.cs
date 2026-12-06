@@ -27,7 +27,7 @@ public sealed class OperationBehaviorTests
         var doc = await app.GetDocumentNodeAsync();
 
         doc.Ref(path, method, status).ShouldBe(envelope);
-        OpenApiDoc.PropertyNames(doc.Component(envelope)).ShouldBe(["success", "data", "message", "statusCode", "metadata"]);
+        OpenApiDoc.PropertyNames(doc.Component(envelope)).ShouldBe(["success", "data", "message", "metadata", "statusCode"]);
         OpenApiDoc.Required(doc.Component(envelope)).ShouldBe(["success"]);
     }
 
@@ -123,6 +123,29 @@ public sealed class OperationBehaviorTests
         doc.Responses("/api/users/{id}", "delete")["204"]!["content"].ShouldBeNull();
     }
 
+    [Fact]
+    public async Task DerivedEnvelopeType_SuccessResponse_IsDocumentedLikeItsData()
+    {
+        await using var app = await OpenApiTestApp.StartAsync();
+
+        var doc = await app.GetDocumentNodeAsync();
+
+        doc.Ref("/api/users/derived-envelope", "get", "200").ShouldBe("ApiResponseOfUserDto");
+    }
+
+    [Theory]
+    [InlineData("/api/users/result-void")]
+    [InlineData("/minimal/result-void")]
+    public async Task ResultWithoutValue_SuccessResponse_IsTheEnvelopeWithNullData(string path)
+    {
+        await using var app = await OpenApiTestApp.StartAsync();
+
+        var doc = await app.GetDocumentNodeAsync();
+
+        doc.Ref(path, "delete", "200").ShouldBe("ApiResponseOfVoid");
+        doc.Component("ApiResponseOfVoid")["properties"]!["data"]!["type"]!.GetValue<string>().ShouldBe("null");
+    }
+
     [Theory]
     [InlineData("/api/users/{id}", "get", "404")]
     [InlineData("/api/users", "post", "400")]
@@ -141,6 +164,30 @@ public sealed class OperationBehaviorTests
     }
 
     [Fact]
+    public async Task EnvelopeComponents_EverythingTheAddOnWrites_IsDescribedWithTheTextsTheOtherAddOnsUse()
+    {
+        await using var app = await OpenApiTestApp.StartAsync();
+
+        var doc = await app.GetDocumentNodeAsync();
+
+        doc.Component("ApiResponseOfUserDto")["description"]!.GetValue<string>()
+            .ShouldBe("Envelope of a successful response: success is true and data holds the payload.");
+        doc.Component("ApiErrorResponse")["description"]!.GetValue<string>()
+            .ShouldBe("Envelope of a failed response: success is false and errors describe what went wrong.");
+        doc.Component("ResponseMetadata")["description"]!.GetValue<string>().ShouldBe("Details about the request that produced the response.");
+        doc.Component("ApiResponseOfUserDto")["properties"]!["statusCode"]!["description"]!.GetValue<string>().ShouldBe(
+            "Application-specific status code, for example an error code or a workflow state. Not the HTTP status. Omitted when none applies.");
+        foreach (var id in new[] { "ApiResponseOfUserDto", "ApiErrorResponse", "ResponseMetadata", "PaginationMetadata", "QueryMetadata" })
+        {
+            doc.Component(id)["description"].ShouldNotBeNull(id);
+            foreach (var (name, property) in doc.Component(id)["properties"]!.AsObject().Where(p => p.Value!["$ref"] is null))
+            {
+                property!["description"].ShouldNotBeNull($"{id}.{name}");
+            }
+        }
+    }
+
+    [Fact]
     public async Task ApiErrorResponse_Component_DocumentsErrorEnvelope()
     {
         await using var app = await OpenApiTestApp.StartAsync();
@@ -148,7 +195,7 @@ public sealed class OperationBehaviorTests
         var doc = await app.GetDocumentNodeAsync();
 
         var error = doc.Component("ApiErrorResponse");
-        OpenApiDoc.PropertyNames(error).ShouldBe(["success", "data", "message", "statusCode", "errors", "validationErrors", "metadata"]);
+        OpenApiDoc.PropertyNames(error).ShouldBe(["success", "data", "message", "errors", "validationErrors", "metadata", "statusCode"]);
         error["properties"]!["data"]!["type"]!.GetValue<string>().ShouldBe("null");
         error["properties"]!["validationErrors"]!["additionalProperties"]!["type"]!.GetValue<string>().ShouldBe("array");
     }
@@ -161,7 +208,7 @@ public sealed class OperationBehaviorTests
         var doc = await app.GetDocumentNodeAsync();
 
         OpenApiDoc.PropertyNames(doc.Component("ResponseMetadata")).ShouldBe(
-            ["requestId", "timestamp", "correlationId", "path", "method", "version", "executionTimeMs", "query", "pagination", "additional"]);
+            ["requestId", "timestamp", "executionTimeMs", "version", "correlationId", "path", "method", "pagination", "query", "additional"]);
         doc.Component("ResponseMetadata")["properties"]!["timestamp"]!["format"]!.GetValue<string>().ShouldBe("date-time");
         OpenApiDoc.Required(doc.Component("PaginationMetadata")).ShouldBe(
             ["page", "pageSize", "totalPages", "totalItems", "hasNextPage", "hasPreviousPage"]);
@@ -259,7 +306,7 @@ public sealed class OperationBehaviorTests
 
         var doc = await app.GetDocumentNodeAsync();
 
-        OpenApiDoc.PropertyNames(doc.Component("ApiResponseOfUserDto")).ShouldBe(["Success", "Data", "Message", "StatusCode", "Metadata"]);
+        OpenApiDoc.PropertyNames(doc.Component("ApiResponseOfUserDto")).ShouldBe(["Success", "Data", "Message", "Metadata", "StatusCode"]);
         OpenApiDoc.Required(doc.Component("ResponseMetadata")).ShouldBe(["Timestamp", "Version", "Path", "Method"]);
         OpenApiDoc.PropertyNames(doc.Component("ApiResponseOfPageOfUserDto")["properties"]!["Data"]!.AsObject()).ShouldBe(["Items"]);
     }

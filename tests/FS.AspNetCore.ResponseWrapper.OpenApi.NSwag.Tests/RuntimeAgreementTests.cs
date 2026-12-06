@@ -15,8 +15,11 @@ public sealed class RuntimeAgreementTests
     [InlineData("GET", "/api/users/custom", "/api/users/custom", "200")]
     [InlineData("GET", "/api/users/count", "/api/users/count", "200")]
     [InlineData("GET", "/api/users/result", "/api/users/result", "200")]
+    [InlineData("GET", "/api/users/envelope-page", "/api/users/envelope-page", "200")]
     [InlineData("GET", "/min/wrapped", "/min/wrapped", "200")]
     [InlineData("GET", "/min/result", "/min/result", "200")]
+    [InlineData("GET", "/min/result-void", "/min/result-void", "200")]
+    [InlineData("GET", "/api/users/result-void", "/api/users/result-void", "200")]
     [InlineData("GET", "/min/list", "/min/list", "200")]
     [InlineData("GET", "/min/paged", "/min/paged", "200")]
     [InlineData("GET", "/api/users/2", "/api/users/{id}", "404")]
@@ -88,7 +91,7 @@ public sealed class RuntimeAgreementTests
             return document["components"]!["schemas"]![reference.Split('/')[^1]]!.AsObject();
         }
 
-        return schema["oneOf"]?[0] is JsonObject nullableReference ? Resolve(document, nullableReference) : schema;
+        return (schema["oneOf"]?[0] ?? schema["allOf"]?[0]) is JsonObject nullableReference ? Resolve(document, nullableReference) : schema;
     }
 
     /// <summary>Every runtime property is documented; every required documented property is present.</summary>
@@ -101,6 +104,11 @@ public sealed class RuntimeAgreementTests
             if (name == "metadata" && child is JsonObject metadata)
             {
                 AssertAgrees(metadata, Resolve(document, properties[name]!.AsObject()), document, location + ".metadata");
+            }
+
+            if (name == "data" && child is JsonObject data && Resolve(document, properties[name]!.AsObject())["properties"] is not null)
+            {
+                AssertAgrees(data, Resolve(document, properties[name]!.AsObject()), document, location + ".data");
             }
 
             if (name == "pagination" && child is JsonObject pagination)

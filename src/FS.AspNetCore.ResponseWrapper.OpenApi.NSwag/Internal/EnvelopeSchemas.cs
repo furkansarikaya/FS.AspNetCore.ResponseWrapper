@@ -24,23 +24,20 @@ internal sealed class EnvelopeSchemas(OpenApiDocument document, JsonSchemaResolv
     /// <summary>The shared <c>ApiErrorResponse</c> component.</summary>
     public JsonSchema Error() => Component(ErrorName, () =>
     {
-        var schema = new JsonSchema { Type = JsonObjectType.Object, Description = "Error envelope returned for every failed request." };
+        var schema = new JsonSchema { Type = JsonObjectType.Object, Description = EnvelopeTexts.ErrorEnvelope };
         schema.Properties[Name("Success")] = new JsonSchemaProperty
         {
             Type = JsonObjectType.Boolean,
             IsRequired = true,
-            Description = "Always false.",
+            Description = EnvelopeTexts.Success,
         };
-        schema.Properties[Name("Data")] = new JsonSchemaProperty { IsNullableRaw = true, Description = "Always null." };
-        schema.Properties[Name("Message")] = Nullable(JsonObjectType.String, "Human readable summary.");
-        schema.Properties[Name("StatusCode")] = Nullable(JsonObjectType.String, "Application error code, not the HTTP status.");
-        schema.Properties[Name("Errors")] = new JsonSchemaProperty
-        {
-            Type = JsonObjectType.Array,
-            Item = new JsonSchema { Type = JsonObjectType.String },
-            IsNullableRaw = true,
-            Description = "Error details.",
-        };
+
+        // "enum": [null] with nullable: the OpenAPI 3.0 spelling of the 3.1 "type": "null".
+        var data = new JsonSchemaProperty { IsNullableRaw = true, Description = EnvelopeTexts.ErrorData };
+        data.Enumeration.Add(null);
+        schema.Properties[Name("Data")] = data;
+        schema.Properties[Name("Message")] = Nullable(JsonObjectType.String, EnvelopeTexts.Message);
+        schema.Properties[Name("Errors")] = StringArray(EnvelopeTexts.Errors);
         schema.Properties[Name("ValidationErrors")] = new JsonSchemaProperty
         {
             Type = JsonObjectType.Object,
@@ -50,9 +47,10 @@ internal sealed class EnvelopeSchemas(OpenApiDocument document, JsonSchemaResolv
                 Type = JsonObjectType.Array,
                 Item = new JsonSchema { Type = JsonObjectType.String },
             },
-            Description = "Field errors, present for validation failures.",
+            Description = EnvelopeTexts.ValidationErrors,
         };
         schema.Properties[Name("Metadata")] = Reference(Metadata());
+        schema.Properties[Name("StatusCode")] = Nullable(JsonObjectType.String, EnvelopeTexts.StatusCode);
         return schema;
     });
 
@@ -78,20 +76,20 @@ internal sealed class EnvelopeSchemas(OpenApiDocument document, JsonSchemaResolv
                 }
             }
 
+            foreach (var part in component.AllOf)
+            {
+                component.AdditionalPropertiesSchema ??= part.ActualSchema.AdditionalPropertiesSchema;
+            }
+
             component.AllOf.Clear();
             component.Type = JsonObjectType.Object;
         }
 
-        TryAdd(component, "code", Nullable(JsonObjectType.String, null));
-        TryAdd(component, "requestId", Nullable(JsonObjectType.String, null));
-        TryAdd(component, "correlationId", Nullable(JsonObjectType.String, null));
-        TryAdd(component, "traceId", Nullable(JsonObjectType.String, null));
-        TryAdd(component, "errors", new JsonSchemaProperty
-        {
-            Type = JsonObjectType.Array,
-            Item = new JsonSchema { Type = JsonObjectType.String },
-            IsNullableRaw = true,
-        });
+        TryAdd(component, "code", Nullable(JsonObjectType.String, EnvelopeTexts.ProblemCode));
+        TryAdd(component, "requestId", Nullable(JsonObjectType.String, EnvelopeTexts.RequestId));
+        TryAdd(component, "correlationId", Nullable(JsonObjectType.String, EnvelopeTexts.CorrelationId));
+        TryAdd(component, "errors", StringArray(EnvelopeTexts.ProblemErrors));
+        TryAdd(component, "traceId", Nullable(JsonObjectType.String, EnvelopeTexts.ProblemTraceId));
         return ReferenceTo(component);
 
         static void TryAdd(JsonSchema schema, string name, JsonSchemaProperty property) =>
@@ -102,14 +100,30 @@ internal sealed class EnvelopeSchemas(OpenApiDocument document, JsonSchemaResolv
     /// The success envelope for a response whose payload schema is <paramref name="payload"/>; <paramref name="dataName"/>
     /// names it (<c>ApiResponseOf{dataName}</c>). For a page, <paramref name="payload"/> is the <c>{ items }</c> object.
     /// </summary>
-    public JsonSchema Success(JsonSchema payload, string dataName) => Component(EnvelopePrefix + dataName, () =>
+    public JsonSchema Success(JsonSchema payload, string dataName) =>
+        SuccessComponent(dataName, () => Data(payload));
+
+    /// <summary>The success envelope of a <c>Result.Success()</c>: <c>data</c> is always null.</summary>
+    public JsonSchema SuccessWithoutData() => SuccessComponent("Void", () =>
     {
-        var schema = new JsonSchema { Type = JsonObjectType.Object, Description = "Success envelope." };
-        schema.Properties[Name("Success")] = new JsonSchemaProperty { Type = JsonObjectType.Boolean, IsRequired = true };
-        schema.Properties[Name("Data")] = Data(payload);
-        schema.Properties[Name("Message")] = Nullable(JsonObjectType.String, null);
-        schema.Properties[Name("StatusCode")] = Nullable(JsonObjectType.String, "Application code, not the HTTP status.");
+        var data = new JsonSchemaProperty { IsNullableRaw = true, Description = EnvelopeTexts.NoData };
+        data.Enumeration.Add(null);
+        return data;
+    });
+
+    private JsonSchema SuccessComponent(string dataName, Func<JsonSchemaProperty> data) => Component(EnvelopePrefix + dataName, () =>
+    {
+        var schema = new JsonSchema { Type = JsonObjectType.Object, Description = EnvelopeTexts.SuccessEnvelope };
+        schema.Properties[Name("Success")] = new JsonSchemaProperty
+        {
+            Type = JsonObjectType.Boolean,
+            IsRequired = true,
+            Description = EnvelopeTexts.Success,
+        };
+        schema.Properties[Name("Data")] = data();
+        schema.Properties[Name("Message")] = Nullable(JsonObjectType.String, EnvelopeTexts.Message);
         schema.Properties[Name("Metadata")] = Reference(Metadata());
+        schema.Properties[Name("StatusCode")] = Nullable(JsonObjectType.String, EnvelopeTexts.StatusCode);
         return schema;
     });
 
@@ -122,6 +136,7 @@ internal sealed class EnvelopeSchemas(OpenApiDocument document, JsonSchemaResolv
             Type = JsonObjectType.Array,
             Item = item,
             IsRequired = true,
+            Description = EnvelopeTexts.Items,
         };
         return page;
     }
@@ -131,76 +146,85 @@ internal sealed class EnvelopeSchemas(OpenApiDocument document, JsonSchemaResolv
 
     private JsonSchema Metadata() => Component(MetadataName, () =>
     {
-        var schema = new JsonSchema { Type = JsonObjectType.Object, Description = "Request details attached to every envelope." };
-        schema.Properties[Name("RequestId")] = Nullable(JsonObjectType.String, null);
+        var schema = new JsonSchema { Type = JsonObjectType.Object, Description = EnvelopeTexts.ResponseMetadata };
+        schema.Properties[Name("RequestId")] = Nullable(JsonObjectType.String, EnvelopeTexts.RequestId);
         schema.Properties[Name("Timestamp")] = new JsonSchemaProperty
         {
             Type = JsonObjectType.String,
             Format = JsonFormatStrings.DateTime,
             IsRequired = true,
+            Description = EnvelopeTexts.Timestamp,
         };
-        schema.Properties[Name("CorrelationId")] = Nullable(JsonObjectType.String, null);
-        schema.Properties[Name("Version")] = new JsonSchemaProperty { Type = JsonObjectType.String, IsRequired = true };
-        schema.Properties[Name("Path")] = new JsonSchemaProperty { Type = JsonObjectType.String, IsRequired = true };
-        schema.Properties[Name("Method")] = new JsonSchemaProperty { Type = JsonObjectType.String, IsRequired = true };
         schema.Properties[Name("ExecutionTimeMs")] = new JsonSchemaProperty
         {
             Type = JsonObjectType.Integer,
             Format = JsonFormatStrings.Long,
             IsNullableRaw = true,
+            Description = EnvelopeTexts.ExecutionTimeMs,
         };
-        schema.Properties[Name("Query")] = NullableReference(Query());
-        schema.Properties[Name("Pagination")] = NullableReference(Pagination());
+        schema.Properties[Name("Version")] = Required(JsonObjectType.String, EnvelopeTexts.Version);
+        schema.Properties[Name("CorrelationId")] = Nullable(JsonObjectType.String, EnvelopeTexts.CorrelationId);
+        schema.Properties[Name("Path")] = Required(JsonObjectType.String, EnvelopeTexts.Path);
+        schema.Properties[Name("Method")] = Required(JsonObjectType.String, EnvelopeTexts.Method);
+        schema.Properties[Name("Pagination")] = NullableReference(Pagination(), EnvelopeTexts.Pagination);
+        schema.Properties[Name("Query")] = NullableReference(Query(), EnvelopeTexts.Query);
         schema.Properties[Name("Additional")] = new JsonSchemaProperty
         {
             Type = JsonObjectType.Object,
             IsNullableRaw = true,
             AllowAdditionalProperties = true,
-            Description = "Values added by metadata providers.",
+            Description = EnvelopeTexts.Additional,
         };
         return schema;
     });
 
     private JsonSchema Pagination() => Component(PaginationName, () =>
     {
-        var schema = new JsonSchema { Type = JsonObjectType.Object };
-        schema.Properties[Name("Page")] = Integer(JsonFormatStrings.Integer);
-        schema.Properties[Name("PageSize")] = Integer(JsonFormatStrings.Integer);
-        schema.Properties[Name("TotalPages")] = Integer(JsonFormatStrings.Integer);
-        schema.Properties[Name("TotalItems")] = Integer(JsonFormatStrings.Long);
-        schema.Properties[Name("HasNextPage")] = new JsonSchemaProperty { Type = JsonObjectType.Boolean, IsRequired = true };
-        schema.Properties[Name("HasPreviousPage")] = new JsonSchemaProperty { Type = JsonObjectType.Boolean, IsRequired = true };
+        var schema = new JsonSchema { Type = JsonObjectType.Object, Description = EnvelopeTexts.PaginationMetadata };
+        schema.Properties[Name("Page")] = Integer(JsonFormatStrings.Integer, EnvelopeTexts.Page);
+        schema.Properties[Name("PageSize")] = Integer(JsonFormatStrings.Integer, EnvelopeTexts.PageSize);
+        schema.Properties[Name("TotalPages")] = Integer(JsonFormatStrings.Integer, EnvelopeTexts.TotalPages);
+        schema.Properties[Name("TotalItems")] = Integer(JsonFormatStrings.Long, EnvelopeTexts.TotalItems);
+        schema.Properties[Name("HasNextPage")] = Required(JsonObjectType.Boolean, EnvelopeTexts.HasNextPage);
+        schema.Properties[Name("HasPreviousPage")] = Required(JsonObjectType.Boolean, EnvelopeTexts.HasPreviousPage);
         return schema;
     });
 
     private JsonSchema Query() => Component(QueryName, () =>
     {
-        var schema = new JsonSchema { Type = JsonObjectType.Object };
-        schema.Properties[Name("DatabaseQueriesCount")] = Integer(JsonFormatStrings.Integer);
-        schema.Properties[Name("DatabaseExecutionTimeMs")] = Integer(JsonFormatStrings.Long);
-        schema.Properties[Name("CacheHits")] = Integer(JsonFormatStrings.Integer);
-        schema.Properties[Name("CacheMisses")] = Integer(JsonFormatStrings.Integer);
-        schema.Properties[Name("ExecutedQueries")] = new JsonSchemaProperty
-        {
-            Type = JsonObjectType.Array,
-            Item = new JsonSchema { Type = JsonObjectType.String },
-            IsNullableRaw = true,
-        };
+        var schema = new JsonSchema { Type = JsonObjectType.Object, Description = EnvelopeTexts.QueryMetadata };
+        schema.Properties[Name("DatabaseQueriesCount")] = Integer(JsonFormatStrings.Integer, EnvelopeTexts.DatabaseQueriesCount);
+        schema.Properties[Name("DatabaseExecutionTimeMs")] = Integer(JsonFormatStrings.Long, EnvelopeTexts.DatabaseExecutionTimeMs);
+        schema.Properties[Name("CacheHits")] = Integer(JsonFormatStrings.Integer, EnvelopeTexts.CacheHits);
+        schema.Properties[Name("CacheMisses")] = Integer(JsonFormatStrings.Integer, EnvelopeTexts.CacheMisses);
+        schema.Properties[Name("ExecutedQueries")] = StringArray(EnvelopeTexts.ExecutedQueries);
         return schema;
     });
 
     private string Name(string property) => naming?.ConvertName(property) ?? property;
 
-    private static JsonSchemaProperty Integer(string format) =>
-        new() { Type = JsonObjectType.Integer, Format = format, IsRequired = true };
+    private static JsonSchemaProperty Integer(string format, string description) =>
+        new() { Type = JsonObjectType.Integer, Format = format, IsRequired = true, Description = description };
 
-    private static JsonSchemaProperty Nullable(JsonObjectType type, string? description) =>
+    private static JsonSchemaProperty Required(JsonObjectType type, string description) =>
+        new() { Type = type, IsRequired = true, Description = description };
+
+    private static JsonSchemaProperty Nullable(JsonObjectType type, string description) =>
         new() { Type = type, IsNullableRaw = true, Description = description };
+
+    private static JsonSchemaProperty StringArray(string description) => new()
+    {
+        Type = JsonObjectType.Array,
+        Item = new JsonSchema { Type = JsonObjectType.String },
+        IsNullableRaw = true,
+        Description = description,
+    };
 
     private static JsonSchemaProperty Reference(JsonSchema component) => new() { Reference = component };
 
-    private static JsonSchemaProperty NullableReference(JsonSchema component) =>
-        new() { IsNullableRaw = true, OneOf = { ReferenceTo(component) } };
+    // nullable + allOf: the OpenAPI 3.0 spelling Swashbuckle writes for an optional reference.
+    private static JsonSchemaProperty NullableReference(JsonSchema component, string description) =>
+        new() { IsNullableRaw = true, AllOf = { ReferenceTo(component) }, Description = description };
 
     /// <summary>
     /// The <c>data</c> property for <paramref name="payload"/> (a component reference or an inline schema): exactly the
@@ -236,6 +260,22 @@ internal sealed class EnvelopeSchemas(OpenApiDocument document, JsonSchemaResolv
         var owned = Owned.GetValue(document, _ => []);
         if (!owned.TryGetValue(name, out var schema))
         {
+            // The generator may already hold a component of that name (an action returning ApiResponse<T> makes it describe
+            // ApiResponseOfT, ResponseMetadata, ...). Ours must get the name whatever the order of the operations, so the
+            // generator's copy moves aside; it is dropped once nothing references it (ComponentPruner).
+            if (document.Definitions.TryGetValue(name, out var generated))
+            {
+                var aside = name + "Generated";
+                for (var i = 2; document.Definitions.ContainsKey(aside); i++)
+                {
+                    aside = name + "Generated" + i;
+                }
+
+                document.Definitions.Remove(name);
+                document.Definitions[aside] = generated;
+                ComponentPruner.Replaced(document, generated);
+            }
+
             schema = create();
             resolver.AppendSchema(schema, name);
             owned[name] = schema;

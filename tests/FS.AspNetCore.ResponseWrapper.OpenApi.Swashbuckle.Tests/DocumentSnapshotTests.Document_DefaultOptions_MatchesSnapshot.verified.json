@@ -210,6 +210,35 @@
         }
       }
     },
+    "/min/result-void": {
+      "get": {
+        "tags": [
+          "FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle.Tests"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfVoid"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/min/result/{id}": {
       "get": {
         "tags": [
@@ -738,6 +767,84 @@
         }
       }
     },
+    "/api/users/derived-envelope": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfUserDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfUserDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfUserDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/envelope-page": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfUserDtoPagedResult"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfUserDtoPagedResult"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfUserDtoPagedResult"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/users/count": {
       "get": {
         "tags": [
@@ -800,6 +907,35 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseOfUserDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/result-void": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfVoid"
                 }
               }
             }
@@ -931,21 +1067,19 @@
         "type": "object",
         "properties": {
           "success": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the operation succeeded."
           },
           "data": {
             "enum": [
               null
             ],
+            "description": "Null for a failed response.",
             "nullable": true
           },
           "message": {
             "type": "string",
-            "nullable": true
-          },
-          "statusCode": {
-            "type": "string",
-            "description": "Application error code, not the HTTP status.",
+            "description": "Human-readable summary of the outcome. Omitted when there is none.",
             "nullable": true
           },
           "errors": {
@@ -953,6 +1087,7 @@
             "items": {
               "type": "string"
             },
+            "description": "Error messages of the failed request. Omitted when there are none.",
             "nullable": true
           },
           "validationErrors": {
@@ -963,14 +1098,19 @@
                 "type": "string"
               }
             },
-            "description": "Field name to the messages that failed validation. Present for validation failures.",
+            "description": "Validation failures: field name to the messages that failed. Present only for validation failures.",
             "nullable": true
           },
           "metadata": {
             "$ref": "#/components/schemas/ResponseMetadata"
+          },
+          "statusCode": {
+            "type": "string",
+            "description": "Application-specific status code, for example an error code or a workflow state. Not the HTTP status. Omitted when none applies.",
+            "nullable": true
           }
         },
-        "description": "Envelope of every failed response: success is false and data is null."
+        "description": "Envelope of a failed response: success is false and errors describe what went wrong."
       },
       "ApiResponseOfAlmostPage": {
         "required": [
@@ -979,25 +1119,27 @@
         "type": "object",
         "properties": {
           "success": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the operation succeeded."
           },
           "data": {
             "$ref": "#/components/schemas/AlmostPage"
           },
           "message": {
             "type": "string",
-            "nullable": true
-          },
-          "statusCode": {
-            "type": "string",
-            "description": "Application status code, not the HTTP status.",
+            "description": "Human-readable summary of the outcome. Omitted when there is none.",
             "nullable": true
           },
           "metadata": {
             "$ref": "#/components/schemas/ResponseMetadata"
+          },
+          "statusCode": {
+            "type": "string",
+            "description": "Application-specific status code, for example an error code or a workflow state. Not the HTTP status. Omitted when none applies.",
+            "nullable": true
           }
         },
-        "description": "Envelope of a successful response."
+        "description": "Envelope of a successful response: success is true and data holds the payload."
       },
       "ApiResponseOfDictionaryOfInt32": {
         "required": [
@@ -1006,7 +1148,8 @@
         "type": "object",
         "properties": {
           "success": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the operation succeeded."
           },
           "data": {
             "type": "object",
@@ -1017,18 +1160,19 @@
           },
           "message": {
             "type": "string",
-            "nullable": true
-          },
-          "statusCode": {
-            "type": "string",
-            "description": "Application status code, not the HTTP status.",
+            "description": "Human-readable summary of the outcome. Omitted when there is none.",
             "nullable": true
           },
           "metadata": {
             "$ref": "#/components/schemas/ResponseMetadata"
+          },
+          "statusCode": {
+            "type": "string",
+            "description": "Application-specific status code, for example an error code or a workflow state. Not the HTTP status. Omitted when none applies.",
+            "nullable": true
           }
         },
-        "description": "Envelope of a successful response."
+        "description": "Envelope of a successful response: success is true and data holds the payload."
       },
       "ApiResponseOfInt32": {
         "required": [
@@ -1037,7 +1181,8 @@
         "type": "object",
         "properties": {
           "success": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the operation succeeded."
           },
           "data": {
             "type": "integer",
@@ -1045,18 +1190,19 @@
           },
           "message": {
             "type": "string",
-            "nullable": true
-          },
-          "statusCode": {
-            "type": "string",
-            "description": "Application status code, not the HTTP status.",
+            "description": "Human-readable summary of the outcome. Omitted when there is none.",
             "nullable": true
           },
           "metadata": {
             "$ref": "#/components/schemas/ResponseMetadata"
+          },
+          "statusCode": {
+            "type": "string",
+            "description": "Application-specific status code, for example an error code or a workflow state. Not the HTTP status. Omitted when none applies.",
+            "nullable": true
           }
         },
-        "description": "Envelope of a successful response."
+        "description": "Envelope of a successful response: success is true and data holds the payload."
       },
       "ApiResponseOfListOfUserDto": {
         "required": [
@@ -1065,7 +1211,8 @@
         "type": "object",
         "properties": {
           "success": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the operation succeeded."
           },
           "data": {
             "type": "array",
@@ -1075,18 +1222,19 @@
           },
           "message": {
             "type": "string",
-            "nullable": true
-          },
-          "statusCode": {
-            "type": "string",
-            "description": "Application status code, not the HTTP status.",
+            "description": "Human-readable summary of the outcome. Omitted when there is none.",
             "nullable": true
           },
           "metadata": {
             "$ref": "#/components/schemas/ResponseMetadata"
+          },
+          "statusCode": {
+            "type": "string",
+            "description": "Application-specific status code, for example an error code or a workflow state. Not the HTTP status. Omitted when none applies.",
+            "nullable": true
           }
         },
-        "description": "Envelope of a successful response."
+        "description": "Envelope of a successful response: success is true and data holds the payload."
       },
       "ApiResponseOfPageOfUserDto": {
         "required": [
@@ -1095,7 +1243,8 @@
         "type": "object",
         "properties": {
           "success": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the operation succeeded."
           },
           "data": {
             "required": [
@@ -1107,24 +1256,26 @@
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/UserDto"
-                }
+                },
+                "description": "The items of the requested page. Paging details are in metadata.pagination."
               }
             }
           },
           "message": {
             "type": "string",
-            "nullable": true
-          },
-          "statusCode": {
-            "type": "string",
-            "description": "Application status code, not the HTTP status.",
+            "description": "Human-readable summary of the outcome. Omitted when there is none.",
             "nullable": true
           },
           "metadata": {
             "$ref": "#/components/schemas/ResponseMetadata"
+          },
+          "statusCode": {
+            "type": "string",
+            "description": "Application-specific status code, for example an error code or a workflow state. Not the HTTP status. Omitted when none applies.",
+            "nullable": true
           }
         },
-        "description": "Envelope of a successful response."
+        "description": "Envelope of a successful response: success is true and data holds the payload."
       },
       "ApiResponseOfUserDto": {
         "required": [
@@ -1133,25 +1284,89 @@
         "type": "object",
         "properties": {
           "success": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the operation succeeded."
           },
           "data": {
             "$ref": "#/components/schemas/UserDto"
           },
           "message": {
             "type": "string",
-            "nullable": true
-          },
-          "statusCode": {
-            "type": "string",
-            "description": "Application status code, not the HTTP status.",
+            "description": "Human-readable summary of the outcome. Omitted when there is none.",
             "nullable": true
           },
           "metadata": {
             "$ref": "#/components/schemas/ResponseMetadata"
+          },
+          "statusCode": {
+            "type": "string",
+            "description": "Application-specific status code, for example an error code or a workflow state. Not the HTTP status. Omitted when none applies.",
+            "nullable": true
           }
         },
-        "description": "Envelope of a successful response."
+        "description": "Envelope of a successful response: success is true and data holds the payload."
+      },
+      "ApiResponseOfUserDtoPagedResult": {
+        "required": [
+          "success"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "Whether the operation succeeded."
+          },
+          "data": {
+            "$ref": "#/components/schemas/UserDtoPagedResult"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable summary of the outcome. Omitted when there is none.",
+            "nullable": true
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ResponseMetadata"
+          },
+          "statusCode": {
+            "type": "string",
+            "description": "Application-specific status code, for example an error code or a workflow state. Not the HTTP status. Omitted when none applies.",
+            "nullable": true
+          }
+        },
+        "description": "Envelope of a successful response: success is true and data holds the payload."
+      },
+      "ApiResponseOfVoid": {
+        "required": [
+          "success"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "Whether the operation succeeded."
+          },
+          "data": {
+            "enum": [
+              null
+            ],
+            "description": "Always null: the operation returns no value.",
+            "nullable": true
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable summary of the outcome. Omitted when there is none.",
+            "nullable": true
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ResponseMetadata"
+          },
+          "statusCode": {
+            "type": "string",
+            "description": "Application-specific status code, for example an error code or a workflow state. Not the HTTP status. Omitted when none applies.",
+            "nullable": true
+          }
+        },
+        "description": "Envelope of a successful response: success is true and data holds the payload."
       },
       "CreateUserRequest": {
         "required": [
@@ -1165,60 +1380,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "CustomPage": {
-        "type": "object",
-        "properties": {
-          "rows": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/UserDto"
-            },
-            "nullable": true
-          },
-          "total": {
-            "type": "integer",
-            "format": "int32"
-          }
-        },
-        "additionalProperties": false
-      },
-      "HttpValidationProblemDetails": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "nullable": true
-          },
-          "title": {
-            "type": "string",
-            "nullable": true
-          },
-          "status": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
-          },
-          "detail": {
-            "type": "string",
-            "nullable": true
-          },
-          "instance": {
-            "type": "string",
-            "nullable": true
-          },
-          "errors": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "nullable": true
-          }
-        },
-        "additionalProperties": { }
       },
       "InternalDto": {
         "type": "object",
@@ -1243,54 +1404,34 @@
         "properties": {
           "page": {
             "type": "integer",
+            "description": "Current page number (1-based by convention).",
             "format": "int32"
           },
           "pageSize": {
             "type": "integer",
+            "description": "Maximum number of items per page.",
             "format": "int32"
           },
           "totalPages": {
             "type": "integer",
+            "description": "Total number of pages.",
             "format": "int32"
           },
           "totalItems": {
             "type": "integer",
+            "description": "Total number of items across all pages.",
             "format": "int64"
           },
           "hasNextPage": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether a page exists after the current one."
           },
           "hasPreviousPage": {
-            "type": "boolean"
-          }
-        }
-      },
-      "ProblemDetails": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "nullable": true
-          },
-          "title": {
-            "type": "string",
-            "nullable": true
-          },
-          "status": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
-          },
-          "detail": {
-            "type": "string",
-            "nullable": true
-          },
-          "instance": {
-            "type": "string",
-            "nullable": true
+            "type": "boolean",
+            "description": "Whether a page exists before the current one."
           }
         },
-        "additionalProperties": { }
+        "description": "Paging details of a page of items, written to metadata.pagination."
       },
       "QueryMetadata": {
         "required": [
@@ -1303,18 +1444,22 @@
         "properties": {
           "databaseQueriesCount": {
             "type": "integer",
+            "description": "Number of database queries executed.",
             "format": "int32"
           },
           "databaseExecutionTimeMs": {
             "type": "integer",
+            "description": "Total time spent executing database queries, in milliseconds.",
             "format": "int64"
           },
           "cacheHits": {
             "type": "integer",
+            "description": "Number of queries satisfied from cache.",
             "format": "int32"
           },
           "cacheMisses": {
             "type": "integer",
+            "description": "Number of queries that missed the cache and ran against the database.",
             "format": "int32"
           },
           "executedQueries": {
@@ -1322,9 +1467,11 @@
             "items": {
               "type": "string"
             },
+            "description": "Summaries of the executed queries, for debugging.",
             "nullable": true
           }
-        }
+        },
+        "description": "Database query statistics collected while processing the request."
       },
       "ResponseMetadata": {
         "required": [
@@ -1337,29 +1484,36 @@
         "properties": {
           "requestId": {
             "type": "string",
+            "description": "Unique identifier of the request, for correlating with logs.",
             "nullable": true
           },
           "timestamp": {
             "type": "string",
+            "description": "UTC time the response was generated.",
             "format": "date-time"
           },
           "executionTimeMs": {
             "type": "integer",
+            "description": "Time spent processing the request, in milliseconds. Omitted when not measured.",
             "format": "int64",
             "nullable": true
           },
           "version": {
-            "type": "string"
+            "type": "string",
+            "description": "API version of the endpoint."
           },
           "correlationId": {
             "type": "string",
+            "description": "Identifier for tracing the request across services.",
             "nullable": true
           },
           "path": {
-            "type": "string"
+            "type": "string",
+            "description": "Path of the request."
           },
           "method": {
-            "type": "string"
+            "type": "string",
+            "description": "HTTP method of the request."
           },
           "pagination": {
             "allOf": [
@@ -1367,6 +1521,7 @@
                 "$ref": "#/components/schemas/PaginationMetadata"
               }
             ],
+            "description": "Paging details. Present only when data is a page of items.",
             "nullable": true
           },
           "query": {
@@ -1375,13 +1530,16 @@
                 "$ref": "#/components/schemas/QueryMetadata"
               }
             ],
+            "description": "Database query statistics. Present only when they were collected.",
             "nullable": true
           },
           "additional": {
             "type": "object",
+            "description": "Custom values added by metadata providers.",
             "nullable": true
           }
-        }
+        },
+        "description": "Details about the request that produced the response."
       },
       "UserDto": {
         "type": "object",
@@ -1393,81 +1551,6 @@
           "name": {
             "type": "string",
             "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
-      "UserDtoApiResponse": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "data": {
-            "$ref": "#/components/schemas/UserDto"
-          },
-          "message": {
-            "type": "string",
-            "nullable": true
-          },
-          "errors": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "nullable": true
-          },
-          "validationErrors": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "nullable": true
-          },
-          "metadata": {
-            "$ref": "#/components/schemas/ResponseMetadata"
-          },
-          "statusCode": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
-      "UserDtoDuckPage": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/UserDto"
-            },
-            "nullable": true
-          },
-          "page": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "pageSize": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "totalPages": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "totalItems": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "hasNextPage": {
-            "type": "boolean"
-          },
-          "hasPreviousPage": {
-            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -1506,43 +1589,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "ValidationProblemDetails": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "nullable": true
-          },
-          "title": {
-            "type": "string",
-            "nullable": true
-          },
-          "status": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
-          },
-          "detail": {
-            "type": "string",
-            "nullable": true
-          },
-          "instance": {
-            "type": "string",
-            "nullable": true
-          },
-          "errors": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "nullable": true
-          }
-        },
-        "additionalProperties": { }
       }
     }
   },

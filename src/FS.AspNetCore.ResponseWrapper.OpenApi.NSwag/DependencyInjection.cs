@@ -1,3 +1,4 @@
+using FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Internal;
 using FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Processors;
 using Microsoft.Extensions.DependencyInjection;
 using NSwag.Generation.AspNetCore;
@@ -50,6 +51,11 @@ public static class DependencyInjection
         if (!settings.OperationProcessors.Any(p => p is ResponseWrapperOperationProcessor))
         {
             settings.OperationProcessors.Add(new ResponseWrapperOperationProcessor(services));
+        }
+
+        if (!settings.DocumentProcessors.Any(p => p is ComponentPruner))
+        {
+            settings.DocumentProcessors.Add(new ComponentPruner());
         }
 
         return settings;

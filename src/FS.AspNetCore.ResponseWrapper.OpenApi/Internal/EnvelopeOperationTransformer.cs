@@ -1,10 +1,12 @@
 using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
 using FS.AspNetCore.ResponseWrapper.Endpoints;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -60,10 +62,26 @@ internal sealed class EnvelopeOperationTransformer : IOpenApiOperationTransforme
 
             if (status is >= 200 and < 300 && wrapper.WrapSuccessResponses)
             {
-                await WrapSuccessAsync(response, status, scope);
+                if (status != StatusCodes.Status204NoContent && response.Content is not { Count: > 0 } && ReturnsValuelessResult(context.Description))
+                {
+                    // Result.Success() is written as an envelope with null data; the generator sees no body at all.
+                    response.Content = new Dictionary<string, IOpenApiMediaType>(StringComparer.Ordinal)
+                    {
+                        [Json] = new OpenApiMediaType { Schema = scope.Components.SuccessEnvelope("Void", DocumentComponents.NoData()) },
+                    };
+                }
+                else
+                {
+                    await WrapSuccessAsync(response, status, scope);
+                }
             }
             else if (status >= 400 && wrapper.WrapErrorResponses)
             {
+                foreach (var media in response.Content?.Values ?? [])
+                {
+                    scope.Components.Replaced(media.Schema);
+                }
+
                 response.Content = await ErrorContentAsync(status, scope);
             }
         }
@@ -73,7 +91,7 @@ internal sealed class EnvelopeOperationTransformer : IOpenApiOperationTransforme
         {
             operation.Responses["500"] = new OpenApiResponse
             {
-                Description = "Internal Server Error",
+                Description = EnvelopeTexts.InternalServerError,
                 Content = await ErrorContentAsync(StatusCodes.Status500InternalServerError, scope),
             };
         }
@@ -91,6 +109,38 @@ internal sealed class EnvelopeOperationTransformer : IOpenApiOperationTransforme
         return !ResponseWrapperEndpoints.IsExcludedPath(path, options);
     }
 
+    /// <summary>Whether the endpoint returns the non-generic <see cref="Errors.Result"/> (directly, or as a task of it).</summary>
+    private static bool ReturnsValuelessResult(ApiDescription description)
+    {
+        var method = description.ActionDescriptor is ControllerActionDescriptor controller
+            ? controller.MethodInfo
+            : description.ActionDescriptor.EndpointMetadata?.OfType<MethodInfo>().FirstOrDefault();
+        var type = method?.ReturnType;
+        if (type is { IsGenericType: true } && type.GetGenericTypeDefinition() is var definition
+            && (definition == typeof(Task<>) || definition == typeof(ValueTask<>)))
+        {
+            type = type.GetGenericArguments()[0];
+        }
+
+        return type == typeof(Errors.Result);
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, Type?> EnvelopeData = new();
+
+    /// <summary>The <c>T</c> of <c>ApiResponse&lt;T&gt;</c> when <paramref name="type"/> is, or derives from, it; otherwise <see langword="null"/>.</summary>
+    private static Type? EnvelopeDataOf(Type type) => EnvelopeData.GetOrAdd(type, static t =>
+    {
+        for (var current = t; current is not null; current = current.BaseType)
+        {
+            if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(ApiResponse<>))
+            {
+                return current.GetGenericArguments()[0];
+            }
+        }
+
+        return null;
+    });
+
     private static async Task WrapSuccessAsync(OpenApiResponse response, int status, Scope scope)
     {
         var type = ResponseType(scope.Context.Description, status);
@@ -107,10 +157,10 @@ internal sealed class EnvelopeOperationTransformer : IOpenApiOperationTransforme
             data = scope.Components.PageData(await scope.SchemaForAsync(itemType));
             name = "PageOf" + scope.SchemaName(itemType);
         }
-        else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ApiResponse<>))
+        else if (EnvelopeDataOf(type) is { } envelopeData)
         {
-            // An action that already returns the envelope is written as-is: document its data like any other T.
-            type = type.GetGenericArguments()[0];
+            // An action that already returns the envelope (or a type derived from it) is written as-is: document its data like any other T.
+            type = envelopeData;
             data = await scope.SchemaForAsync(type);
             name = scope.SchemaName(type, data);
         }
@@ -127,6 +177,7 @@ internal sealed class EnvelopeOperationTransformer : IOpenApiOperationTransforme
         var envelope = scope.Components.SuccessEnvelope(name, data);
         foreach (var mediaType in content.Keys.ToArray())
         {
+            scope.Components.Replaced(content[mediaType].Schema);
             content[mediaType] = new OpenApiMediaType { Schema = envelope };
         }
     }

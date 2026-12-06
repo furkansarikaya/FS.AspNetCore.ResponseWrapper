@@ -20,10 +20,13 @@ public sealed class RuntimeAgreementTests
     [InlineData("GET", "/api/users/count", null, "/api/users/count", 200)]
     [InlineData("GET", "/api/users/result", null, "/api/users/result", 200)]
     [InlineData("GET", "/api/users/envelope", null, "/api/users/envelope", 200)]
+    [InlineData("GET", "/api/users/envelope-page", null, "/api/users/envelope-page", 200)]
     [InlineData("GET", "/minimal/wrapped/user", null, "/minimal/wrapped/user", 200)]
     [InlineData("GET", "/minimal/wrapped/names", null, "/minimal/wrapped/names", 200)]
     [InlineData("GET", "/minimal/wrapped/paged", null, "/minimal/wrapped/paged", 200)]
     [InlineData("GET", "/minimal/result", null, "/minimal/result", 200)]
+    [InlineData("DELETE", "/minimal/result-void", null, "/minimal/result-void", 200)]
+    [InlineData("DELETE", "/api/users/result-void", null, "/api/users/result-void", 200)]
     [InlineData("GET", "/api/users/9", null, "/api/users/{id}", 404)]
     [InlineData("POST", "/api/users", "{}", "/api/users", 400)]
     [InlineData("GET", "/minimal/wrapped/fail", null, "/minimal/wrapped/fail", 500)]
@@ -42,6 +45,12 @@ public sealed class RuntimeAgreementTests
         {
             // An action that returns its own ApiResponse<T> is written as-is, without metadata (not required).
             AssertDescribes(metadata, actualMetadata, "metadata");
+        }
+
+        if (response["data"] is JsonObject data && envelope["properties"]!["data"] is { } dataSchema
+            && doc.Resolve(dataSchema)["properties"] is not null)
+        {
+            AssertDescribes(doc.Resolve(dataSchema), data, "data");
         }
 
         if (response["metadata"]?["pagination"] is JsonObject pagination)

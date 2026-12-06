@@ -32,9 +32,33 @@ public sealed class OperationBehaviorTests
         var envelope = (await app.GetDocumentAsync()).Component("ApiResponseOfUserDto");
 
         envelope["required"]!.AsArray().Select(n => n!.GetValue<string>()).ShouldBe(["success"]);
-        envelope["properties"]!.AsObject().Select(p => p.Key).ShouldBe(["success", "data", "message", "statusCode", "metadata"]);
+        envelope["properties"]!.AsObject().Select(p => p.Key).ShouldBe(["success", "data", "message", "metadata", "statusCode"]);
         envelope["properties"]!["data"]!["$ref"]!.GetValue<string>().ShouldBe("#/components/schemas/UserDto");
         envelope["properties"]!["metadata"]!["$ref"]!.GetValue<string>().ShouldBe("#/components/schemas/ResponseMetadata");
+    }
+
+    [Fact]
+    public async Task Document_EnvelopeComponents_EverythingTheAddOnWrites_IsDescribedWithTheTextsTheOtherAddOnsUse()
+    {
+        await using var app = await SwaggerTestApp.StartAsync();
+
+        var doc = await app.GetDocumentAsync();
+
+        doc.Component("ApiResponseOfUserDto")["description"]!.GetValue<string>()
+            .ShouldBe("Envelope of a successful response: success is true and data holds the payload.");
+        doc.Component("ApiErrorResponse")["description"]!.GetValue<string>()
+            .ShouldBe("Envelope of a failed response: success is false and errors describe what went wrong.");
+        doc.Component("ResponseMetadata")["description"]!.GetValue<string>().ShouldBe("Details about the request that produced the response.");
+        doc.Component("ApiResponseOfUserDto")["properties"]!["statusCode"]!["description"]!.GetValue<string>().ShouldBe(
+            "Application-specific status code, for example an error code or a workflow state. Not the HTTP status. Omitted when none applies.");
+        foreach (var id in new[] { "ApiResponseOfUserDto", "ApiErrorResponse", "ResponseMetadata", "PaginationMetadata", "QueryMetadata" })
+        {
+            doc.Component(id)["description"].ShouldNotBeNull(id);
+            foreach (var (name, property) in doc.Component(id)["properties"]!.AsObject().Where(p => p.Value!["$ref"] is null))
+            {
+                property!["description"].ShouldNotBeNull($"{id}.{name}");
+            }
+        }
     }
 
     [Fact]
@@ -62,7 +86,7 @@ public sealed class OperationBehaviorTests
         doc.Schema("/min/validated", "post", "400").RefId().ShouldBe("ApiErrorResponse");
         doc.Schema("/min/validated", "post", "409").RefId().ShouldBe("ApiErrorResponse");
         doc.Component("ApiErrorResponse")["properties"]!.AsObject().Select(p => p.Key).ShouldBe(
-            ["success", "data", "message", "statusCode", "errors", "validationErrors", "metadata"]);
+            ["success", "data", "message", "errors", "validationErrors", "metadata", "statusCode"]);
     }
 
     [Fact]
@@ -76,6 +100,22 @@ public sealed class OperationBehaviorTests
         doc.Schema("/min/wrapped", "get", "200").RefId().ShouldBe("ApiResponseOfUserDto");
         doc.Schema("/min/result/{id}", "get", "200").RefId().ShouldBe("ApiResponseOfUserDto");
         doc.Schema("/api/users/result/{id}", "get", "200").RefId().ShouldBe("ApiResponseOfUserDto");
+    }
+
+    [Theory]
+    [InlineData("/api/users/result-void")]
+    [InlineData("/min/result-void")]
+    public async Task Document_ResultWithoutValue_SuccessIsTheEnvelopeWithNullData(string path)
+    {
+        await using var app = await SwaggerTestApp.StartAsync();
+
+        var doc = await app.GetDocumentAsync();
+
+        doc.Schema(path, "get", "200").RefId().ShouldBe("ApiResponseOfVoid");
+        var data = doc.Component("ApiResponseOfVoid")["properties"]!["data"]!;
+        data["enum"]!.AsArray().Count.ShouldBe(1);
+        data["enum"]![0].ShouldBeNull();
+        data["nullable"]!.GetValue<bool>().ShouldBeTrue();
     }
 
     [Fact]
@@ -153,6 +193,16 @@ public sealed class OperationBehaviorTests
         var doc = await app.GetDocumentAsync();
 
         doc.Schema("/api/users/envelope", "get", "200").RefId().ShouldBe("ApiResponseOfUserDto");
+    }
+
+    [Fact]
+    public async Task Document_DerivedEnvelopeType_IsDocumentedLikeItsData()
+    {
+        await using var app = await SwaggerTestApp.StartAsync();
+
+        var doc = await app.GetDocumentAsync();
+
+        doc.Schema("/api/users/derived-envelope", "get", "200").RefId().ShouldBe("ApiResponseOfUserDto");
     }
 
     [Fact]

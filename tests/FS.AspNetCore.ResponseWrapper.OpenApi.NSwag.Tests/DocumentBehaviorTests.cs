@@ -49,6 +49,68 @@ public sealed class DocumentBehaviorTests
     }
 
     [Fact]
+    public async Task Document_EnvelopeComponents_EverythingTheAddOnWrites_IsDescribedWithTheTextsTheOtherAddOnsUse()
+    {
+        await using var app = await NSwagTestApp.StartAsync(NSwagTestApp.ConfigureSnapshotOptions);
+
+        var document = await app.GetDocumentAsync();
+
+        var schemas = document["components"]!["schemas"]!.AsObject();
+        schemas["ApiResponseOfUserDto"]!["description"]!.GetValue<string>()
+            .ShouldBe("Envelope of a successful response: success is true and data holds the payload.");
+        schemas["ApiErrorResponse"]!["description"]!.GetValue<string>()
+            .ShouldBe("Envelope of a failed response: success is false and errors describe what went wrong.");
+        schemas["ResponseMetadata"]!["description"]!.GetValue<string>().ShouldBe("Details about the request that produced the response.");
+        schemas["ApiResponseOfUserDto"]!["properties"]!["statusCode"]!["description"]!.GetValue<string>().ShouldBe(
+            "Application-specific status code, for example an error code or a workflow state. Not the HTTP status. Omitted when none applies.");
+        foreach (var id in new[] { "ApiResponseOfUserDto", "ApiErrorResponse", "ResponseMetadata", "PaginationMetadata", "QueryMetadata" })
+        {
+            schemas[id]!["description"].ShouldNotBeNull(id);
+            foreach (var (name, property) in schemas[id]!["properties"]!.AsObject().Where(p => p.Value!["$ref"] is null))
+            {
+                property!["description"].ShouldNotBeNull($"{id}.{name}");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Document_ActionReturningTheEnvelopeFirstUsedType_EnvelopeComponentKeepsItsName()
+    {
+        await using var app = await NSwagTestApp.StartAsync(NSwagTestApp.ConfigureSnapshotOptions);
+
+        var document = await app.GetDocumentAsync();
+
+        // NSwag describes ApiResponse<PagedResult<UserDto>> itself, as ApiResponseOfPagedResultOfUserDto, before the processor
+        // runs; the add-on's envelope must take that name (not "...2") and the generator's CLR copy must be gone.
+        SchemaRef(Responses(document, "/api/users/envelope-page")["200"]).ShouldBe("#/components/schemas/ApiResponseOfPagedResultOfUserDto");
+        var names = document["components"]!["schemas"]!.AsObject().Select(p => p.Key).ToList();
+        names.ShouldNotContain("ApiResponseOfPagedResultOfUserDto2");
+        names.Where(n => n.StartsWith("ApiResponseOfPagedResultOfUserDto", StringComparison.Ordinal)).ShouldBe(["ApiResponseOfPagedResultOfUserDto"]);
+        document["components"]!["schemas"]!["ApiResponseOfPagedResultOfUserDto"]!["description"]!.GetValue<string>()
+            .ShouldStartWith("Envelope of a successful response");
+    }
+
+    [Fact]
+    public async Task Document_DerivedEnvelopeType_IsDocumentedLikeItsData()
+    {
+        await using var app = await NSwagTestApp.StartAsync(NSwagTestApp.ConfigureSnapshotOptions);
+
+        var document = await app.GetDocumentAsync();
+
+        SchemaRef(Responses(document, "/api/users/derived-envelope")["200"]).ShouldBe(EnvelopeUser);
+    }
+
+    [Fact]
+    public async Task Document_WrapOnlyApiControllersOff_NonApiControllerIsWrapped()
+    {
+        await using var app = await NSwagTestApp.StartAsync(o => o.WrapOnlyApiControllers = false);
+
+        var document = await app.GetDocumentAsync();
+
+        SchemaRef(Responses(document, "/legacy")["200"]).ShouldBe(EnvelopeUser);
+    }
+
+    [Fact]
     public async Task Document_ExcludedTypeSubclass_KeepsOriginalResponse()
     {
         await using var app = await NSwagTestApp.StartAsync(NSwagTestApp.ConfigureSnapshotOptions);
@@ -67,6 +129,23 @@ public sealed class DocumentBehaviorTests
         var document = await app.GetDocumentAsync();
 
         SchemaRef(Responses(document, "/api/users/envelope")["200"]).ShouldBe(EnvelopeUser);
+    }
+
+    [Theory]
+    [InlineData("/min/result-void")]
+    [InlineData("/api/users/result-void")]
+    public async Task Document_ResultWithoutValue_SuccessIsTheEnvelopeWithNullData(string path)
+    {
+        await using var app = await NSwagTestApp.StartAsync(NSwagTestApp.ConfigureSnapshotOptions);
+
+        var document = await app.GetDocumentAsync();
+
+        document["paths"]![path]!["get"]!["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]!
+            .GetValue<string>().ShouldBe("#/components/schemas/ApiResponseOfVoid");
+        var data = document["components"]!["schemas"]!["ApiResponseOfVoid"]!["properties"]!["data"]!;
+        data["enum"]!.AsArray().Count.ShouldBe(1);
+        data["enum"]![0].ShouldBeNull();
+        data["nullable"]!.GetValue<bool>().ShouldBeTrue();
     }
 
     [Fact]
@@ -218,7 +297,7 @@ public sealed class DocumentBehaviorTests
         var document = await app.GetDocumentAsync();
 
         var envelope = document["components"]!["schemas"]!["ApiResponseOfUserDto"]!["properties"]!.AsObject();
-        envelope.Select(p => p.Key).ShouldBe(["Success", "Data", "Message", "StatusCode", "Metadata"]);
+        envelope.Select(p => p.Key).ShouldBe(["Success", "Data", "Message", "Metadata", "StatusCode"]);
     }
 
     [Fact]

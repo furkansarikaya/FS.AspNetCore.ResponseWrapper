@@ -14,6 +14,8 @@ public sealed class RuntimeAgreementTests
     [InlineData("/api/users/custom", "/api/users/custom", "get", "200")]
     [InlineData("/api/users/count", "/api/users/count", "get", "200")]
     [InlineData("/api/users/result/1", "/api/users/result/{id}", "get", "200")]
+    [InlineData("/api/users/result-void", "/api/users/result-void", "get", "200")]
+    [InlineData("/min/result-void", "/min/result-void", "get", "200")]
     [InlineData("/min/wrapped", "/min/wrapped", "get", "200")]
     [InlineData("/min/list", "/min/list", "get", "200")]
     [InlineData("/min/result/1", "/min/result/{id}", "get", "200")]
@@ -51,6 +53,18 @@ public sealed class RuntimeAgreementTests
         var data = Resolve(doc, doc.Schema(path, "get", "200")!)["properties"]!["data"]!;
         AssertDescribes(data, body["data"]!.AsObject(), "page data");
         body["metadata"]!["pagination"].ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task EnvelopeOfAPage_Data_IsTheFullPageObjectBecauseTheRuntimeWritesItAsIs()
+    {
+        await using var app = await SwaggerTestApp.StartAsync();
+        var doc = await app.GetDocumentAsync();
+
+        var body = await app.GetJsonAsync("/api/users/envelope-page");
+
+        var data = Resolve(doc, Resolve(doc, doc.Schema("/api/users/envelope-page", "get", "200")!)["properties"]!["data"]!);
+        AssertDescribes(data, body["data"]!.AsObject(), "as-is page data");
     }
 
     [Theory]

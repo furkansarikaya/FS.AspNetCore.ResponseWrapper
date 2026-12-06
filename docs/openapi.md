@@ -101,15 +101,23 @@ Operations that are not wrapped are left exactly as the generator produced them.
 "ApiResponseOfUserDto": {
   "required": [ "success" ],
   "type": "object",
+  "description": "Envelope of a successful response: success is true and data holds the payload.",
   "properties": {
-    "success": { "type": "boolean" },
+    "success": { "type": "boolean", "description": "Whether the operation succeeded." },
     "data": { "$ref": "#/components/schemas/UserDto" },
-    "message": { "type": [ "null", "string" ] },
-    "statusCode": { "type": [ "null", "string" ] },
-    "metadata": { "$ref": "#/components/schemas/ResponseMetadata" }
+    "message": { "type": [ "null", "string" ], "description": "Human-readable summary of the outcome. Omitted when there is none." },
+    "metadata": { "$ref": "#/components/schemas/ResponseMetadata" },
+    "statusCode": { "type": [ "null", "string" ], "description": "Application-specific status code, ... Not the HTTP status. Omitted when none applies." }
   }
 }
 ```
+
+Properties follow the runtime's serialization order. The three packages write the same components with the same
+descriptions; what differs is forced by the generator: OpenAPI 3.0 (Swashbuckle, NSwag) spells nullable as
+`"nullable": true` and an optional reference as `allOf` + `nullable` where 3.1 uses `"type": [ "null", ... ]` and
+`oneOf`; a `$ref` cannot carry a description in 3.0, so `data` and `metadata` are described by the component they point
+to; names of user types (and of the generic types built from them) and the schemas of user types follow each generator.
+An operation that returns the non-generic `Result` is documented as `ApiResponseOfVoid` (`data` is always null).
 
 Page types (`IPagedResult<T>`, strict duck-typed pages, `MapPagination` sources — decided by
 `ResponseWrapperEndpoints.GetPageItemType`) become `ApiResponseOfPageOf{Item}` with `data: { items: Item[] }` and the
@@ -118,7 +126,7 @@ components. Property names follow the application's JSON naming policy.
 
 **Error responses.** Every declared response with status ≥ 400 (`[ProducesResponseType(404)]`, `.ProducesProblem(404)`,
 `.ProducesValidationProblem()`) uses the shared `ApiErrorResponse` component: `success`, `data` (null), `message`,
-`statusCode`, `errors`, `validationErrors`, `metadata`. With `ErrorFormat = ErrorResponseFormat.ProblemDetails`, errors are
+`errors`, `validationErrors`, `metadata`, `statusCode`. With `ErrorFormat = ErrorResponseFormat.ProblemDetails`, errors are
 documented as `application/problem+json` with the framework's `ProblemDetails` (`HttpValidationProblemDetails` for
 validation) schema plus the extensions the runtime writes: `code`, `requestId`, `correlationId`, `errors`, `traceId`.
 
@@ -139,9 +147,13 @@ method or `services.Configure<ResponseWrapperOpenApiOptions>(...)` with the matc
 
 ## Notes
 
+- Shared components (`ResponseMetadata`, `ApiResponseOf{T}`, ...) are written once per document, so they use one property naming policy: Microsoft.AspNetCore.OpenApi follows the minimal API (`Http.Json`) `JsonOptions`, Swashbuckle follows the MVC `JsonOptions`, and NSwag follows whichever options the first operation that needs the component uses (MVC for controllers, `Http.Json` for minimal endpoints). If MVC and minimal endpoints use different naming policies, the components match only one of them.
+- NSwag support is for OpenAPI 3 documents (`AddOpenApiDocument`); a Swagger 2 document is not post-processed for unreferenced components.
 - Declare error responses on your endpoints (`[ProducesResponseType]`, `.ProducesProblem()`); the packages wrap what is
   declared and add only the 500. A `Result<T>` endpoint reports `200 → T` through ApiExplorer; add the error statuses it
   can return yourself.
-- A non-generic `Result` endpoint is documented as `200` without a body, although the runtime writes an envelope with
-  `data: null`.
-- Schemas of types replaced by the envelope (for example `PagedResultOfUserDto`) can remain in `components` unreferenced.
+- Schemas the generator described only for a response the envelope replaced (for example `PagedResultOfUserDto`, the CLR
+  shape of `ApiResponse<T>`, `ProblemDetails` while errors are the envelope) are removed from `components` when nothing
+  else references them.
+- An action that returns `ApiResponse<T>` itself is written as-is by the runtime: it is documented as `ApiResponseOf{T}`
+  with `data` of type `T`, never reshaped into `{ items }`, even when `T` is a page.

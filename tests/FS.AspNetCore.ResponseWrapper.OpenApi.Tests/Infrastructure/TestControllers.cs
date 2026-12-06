@@ -59,6 +59,9 @@ public sealed class ExportFile
     public string FileName { get; set; } = "";
 }
 
+/// <summary>An envelope type derived from <c>ApiResponse&lt;T&gt;</c>: written as-is by the runtime.</summary>
+public sealed class UserEnvelope : ApiResponse<UserDto>;
+
 public static class Users
 {
     public static readonly UserDto Ada = new(1, "Ada", "ada@example.com");
@@ -116,6 +119,15 @@ public sealed class UsersController : ControllerBase
 
     [HttpGet("envelope")]
     public ApiResponse<UserDto> Envelope() => ApiResponse<UserDto>.SuccessResult(Users.Ada, "ready");
+
+    [HttpGet("envelope-page")]
+    public ApiResponse<PagedResult<UserDto>> EnvelopePage() => ApiResponse<PagedResult<UserDto>>.SuccessResult(Users.Paged());
+
+    [HttpDelete("result-void")]
+    public Result VoidResult() => Result.Success();
+
+    [HttpGet("derived-envelope")]
+    public UserEnvelope DerivedEnvelope() => new() { Success = true, Data = Users.Ada };
 
     [HttpGet("export")]
     public ExportFile Export() => new() { FileName = "users.csv" };

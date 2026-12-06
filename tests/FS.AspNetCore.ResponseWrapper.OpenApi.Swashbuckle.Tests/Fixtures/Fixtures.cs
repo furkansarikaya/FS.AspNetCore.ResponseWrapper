@@ -16,6 +16,9 @@ public sealed record UserDto(int Id, string Name);
 /// <summary>Registered in <c>ExcludedTypes</c> by the test app.</summary>
 public sealed record InternalDto(string Secret);
 
+/// <summary>An envelope type derived from <c>ApiResponse&lt;T&gt;</c>: written as-is by the runtime.</summary>
+public sealed class UserEnvelope : ApiResponse<UserDto>;
+
 public sealed class CreateUserRequest
 {
     [System.ComponentModel.DataAnnotations.Required]
@@ -87,6 +90,13 @@ public sealed class UsersController : ControllerBase
     [HttpGet("envelope")]
     public ActionResult<ApiResponse<UserDto>> Envelope() => ApiResponse<UserDto>.SuccessResult(new UserDto(1, "Ada"));
 
+    [HttpGet("derived-envelope")]
+    public UserEnvelope DerivedEnvelope() => new() { Success = true, Data = new UserDto(1, "Ada") };
+
+    [HttpGet("envelope-page")]
+    public ActionResult<ApiResponse<PagedResult<UserDto>>> EnvelopePage() => ApiResponse<PagedResult<UserDto>>.SuccessResult(
+        new PagedResult<UserDto> { Items = [new(1, "Ada")], Page = 1, PageSize = 10, TotalPages = 1, TotalItems = 1 });
+
     [HttpGet("count")]
     public ActionResult<int> Count() => 3;
 
@@ -102,6 +112,9 @@ public sealed class UsersController : ControllerBase
     [HttpGet("result/{id:int}")]
     public Result<UserDto> ResultOf(int id) =>
         id == 404 ? Error.NotFound("missing") : Result<UserDto>.Success(new UserDto(id, "Ada"));
+
+    [HttpGet("result-void")]
+    public Result VoidResult() => Result.Success();
 
     [HttpGet("skipped")]
     [SkipApiResponseWrapper]
@@ -146,6 +159,7 @@ public static class MinimalEndpoints
             .WithResponseWrapper()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict);
+        app.MapGet("/min/result-void", () => Result.Success());
         app.MapGet("/min/result/{id:int}", Result<UserDto> (int id) => Result<UserDto>.Success(new UserDto(id, "Ada")));
     }
 }

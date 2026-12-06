@@ -125,6 +125,16 @@ public sealed class UsersController : ControllerBase
     [HttpGet("envelope")]
     public ActionResult<ApiResponse<UserDto>> Envelope() => ApiResponse<UserDto>.SuccessResult(new UserDto(1, "Ada"));
 
+    [HttpGet("derived-envelope")]
+    public UserEnvelope DerivedEnvelope() => new() { Success = true, Data = new UserDto(1, "Ada") };
+
+    [HttpGet("envelope-page")]
+    public ActionResult<ApiResponse<PagedResult<UserDto>>> EnvelopePage() => ApiResponse<PagedResult<UserDto>>.SuccessResult(
+        new PagedResult<UserDto> { Items = [new(1, "Ada")], Page = 1, PageSize = 10, TotalPages = 1, TotalItems = 1 });
+
+    [HttpGet("result-void")]
+    public Result VoidResult() => Result.Success();
+
     [HttpGet("result")]
     public Result<UserDto> ResultOf() => new UserDto(1, "Ada");
 
@@ -163,6 +173,7 @@ public static class TestMinimalEndpoints
         app.MapGet("/min/skipped", () => TypedResults.Ok(new UserDto(1, "Ada")))
             .WithResponseWrapper()
             .SkipResponseWrapper();
+        app.MapGet("/min/result-void", () => Result.Success());
         app.MapGet("/min/result", () => Result<UserDto>.Success(new UserDto(1, "Ada")));
         app.MapGet("/min/result-error", () => Result<UserDto>.Failure(Error.NotFound("User not found")));
         app.MapGet("/min/list", () => TypedResults.Ok(new List<UserDto> { new(1, "Ada") }))
@@ -180,3 +191,6 @@ public static class TestMinimalEndpoints
         app.MapGroup("/min/group").WithResponseWrapper().MapGet("/", () => TypedResults.Ok(new UserDto(1, "Ada")));
     }
 }
+
+/// <summary>An envelope type derived from <c>ApiResponse&lt;T&gt;</c>: written as-is by the runtime.</summary>
+public sealed class UserEnvelope : ApiResponse<UserDto>;

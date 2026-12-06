@@ -1,11 +1,14 @@
+using System.Reflection;
 using System.Text.Json;
 using FS.AspNetCore.ResponseWrapper.Endpoints;
+using FS.AspNetCore.ResponseWrapper.Errors;
 using FS.AspNetCore.ResponseWrapper.Models;
 using FS.AspNetCore.ResponseWrapper.OpenApi.NSwag.Internal;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Namotion.Reflection;
@@ -65,18 +68,31 @@ public sealed class ResponseWrapperOperationProcessor(IServiceProvider services)
             {
                 if (wrapper.WrapSuccessResponses)
                 {
-                    WrapSuccess(context, api, wrapper, schemas, status, response);
+                    if (status != StatusCodes.Status204NoContent && ReturnsValuelessResult(api))
+                    {
+                        // Result.Success() is written as an envelope with null data; the generator sees no body at all
+                        // (or a binary one for an MVC action it cannot type).
+                        response.Content.Clear();
+                        response.Schema = EnvelopeSchemas.ReferenceTo(schemas.SuccessWithoutData());
+                    }
+                    else
+                    {
+                        WrapSuccess(context, api, wrapper, schemas, status, response);
+                    }
+
+                    Describe(response, status);
                 }
             }
             else if (status >= 400 && wrapper.WrapErrorResponses)
             {
                 UseErrorSchema(context, response, schemas, wrapper, status);
+                Describe(response, status);
             }
         }
 
         if (addOn.DocumentServerError && wrapper.WrapErrorResponses && !operation.Responses.ContainsKey("500"))
         {
-            var serverError = new OpenApiResponse { Description = "Internal Server Error" };
+            var serverError = new OpenApiResponse { Description = EnvelopeTexts.InternalServerError };
             UseErrorSchema(context, serverError, schemas, wrapper, 500);
             operation.Responses["500"] = serverError;
         }
@@ -112,21 +128,31 @@ public sealed class ResponseWrapperOperationProcessor(IServiceProvider services)
         {
             var item = Generate(context, itemType);
             payload = schemas.Page(item);
-            name = "PageOf" + SchemaNames.Of(item, context.Document);
+            name = "PageOf" + SchemaNames.Of(item, context.Document, itemType);
         }
-        else if (IsEnvelope(clrType))
+        else if (EnvelopeDataOf(clrType) is { } envelopeData)
         {
             // An action that already returns the envelope is written as-is: document its data like any other T.
-            payload = Generate(context, clrType.GetGenericArguments()[0]);
-            name = SchemaNames.Of(payload, context.Document);
+            payload = Generate(context, envelopeData);
+            name = SchemaNames.Of(payload, context.Document, envelopeData);
         }
         else
         {
             payload = original;
-            name = SchemaNames.Of(original, context.Document);
+            name = SchemaNames.Of(original, context.Document, clrType);
         }
 
+        ComponentPruner.Replaced(context.Document, original);
         response.Schema = EnvelopeSchemas.ReferenceTo(schemas.Success(payload, name));
+    }
+
+    // NSwag leaves a response without XML docs undescribed; the other OpenAPI add-ons use the status phrase.
+    private static void Describe(OpenApiResponse response, int status)
+    {
+        if (string.IsNullOrEmpty(response.Description))
+        {
+            response.Description = ReasonPhrases.GetReasonPhrase(status);
+        }
     }
 
     private static JsonSchema Generate(OperationProcessorContext context, Type type) =>
@@ -142,17 +168,52 @@ public sealed class ResponseWrapperOperationProcessor(IServiceProvider services)
             var validation = status is 400 or 422;
             var problem = EnvelopeSchemas.ExtendProblem(
                 Generate(context, validation ? typeof(HttpValidationProblemDetails) : typeof(ProblemDetails)), validation);
+            foreach (var media in response.Content.Values)
+            {
+                ComponentPruner.Replaced(context.Document, media.Schema);
+            }
+
             response.Content.Clear();
             response.Content[ProblemJson] = new OpenApiMediaType { Schema = problem };
         }
         else
         {
+            ComponentPruner.Replaced(context.Document, response.Schema);
             response.Schema = EnvelopeSchemas.ReferenceTo(schemas.Error());
         }
     }
 
-    private static bool IsEnvelope(Type type) =>
-        type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ApiResponse<>);
+    /// <summary>Whether the endpoint returns the non-generic <see cref="Result"/> (directly, or as a task of it).</summary>
+    private static bool ReturnsValuelessResult(ApiDescription api)
+    {
+        var method = api.ActionDescriptor is ControllerActionDescriptor controller
+            ? controller.MethodInfo
+            : api.ActionDescriptor.EndpointMetadata?.OfType<MethodInfo>().FirstOrDefault();
+        var type = method?.ReturnType;
+        if (type is { IsGenericType: true } && type.GetGenericTypeDefinition() is var definition
+            && (definition == typeof(Task<>) || definition == typeof(ValueTask<>)))
+        {
+            type = type.GetGenericArguments()[0];
+        }
+
+        return type == typeof(Result);
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, Type?> EnvelopeData = new();
+
+    /// <summary>The <c>T</c> of <c>ApiResponse&lt;T&gt;</c> when <paramref name="type"/> is, or derives from, it; otherwise <see langword="null"/>.</summary>
+    private static Type? EnvelopeDataOf(Type type) => EnvelopeData.GetOrAdd(type, static t =>
+    {
+        for (var current = t; current is not null; current = current.BaseType)
+        {
+            if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(ApiResponse<>))
+            {
+                return current.GetGenericArguments()[0];
+            }
+        }
+
+        return null;
+    });
 
     private static bool IsExcludedType(Type type, ResponseWrapperOptions options) =>
         options.ExcludedTypes.Any(excluded => excluded.IsAssignableFrom(type));
