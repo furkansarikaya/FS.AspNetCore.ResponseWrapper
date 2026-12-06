@@ -156,7 +156,12 @@ method or `services.Configure<ResponseWrapperOpenApiOptions>(...)` with the matc
 
 ## Notes
 
-- Shared components (`ResponseMetadata`, `ApiResponseOf{T}`, ...) are written once per document, so they use one property naming policy: Microsoft.AspNetCore.OpenApi follows the minimal API (`Http.Json`) `JsonOptions`, Swashbuckle follows the MVC `JsonOptions`, and NSwag follows whichever options the first operation that needs the component uses (MVC for controllers, `Http.Json` for minimal endpoints). If MVC and minimal endpoints use different naming policies, the components match only one of them.
+- Shared components (`ResponseMetadata`, `ApiResponseOf{T}`, ...) are written once per document, so they use one property naming policy: Microsoft.AspNetCore.OpenApi follows the minimal API (`Http.Json`) `JsonOptions`, Swashbuckle follows the options it generates every schema with (MVC `JsonOptions` when MVC is registered, else `Http.Json`), and NSwag follows whichever options the first operation that needs the component uses (MVC for controllers, `Http.Json` for minimal endpoints). If MVC and minimal endpoints use different naming policies, the components match only one of them.
+- The component names `ApiErrorResponse`, `ResponseMetadata`, `PaginationMetadata`, `QueryMetadata` and
+  `ApiResponseOf…` belong to the envelope. An application type that the generator names the same way collides with
+  them: Microsoft.AspNetCore.OpenApi documents it with the envelope's schema, Swashbuckle fails to generate the document
+  (duplicate schema id) and NSwag gives the application's type another name (`PaginationMetadata2`). Give such types a
+  different schema id (`OpenApiOptions.CreateSchemaReferenceId`, Swashbuckle's `CustomSchemaIds`) or rename them.
 - NSwag support is for OpenAPI 3 documents (`AddOpenApiDocument`); a Swagger 2 document is not post-processed for unreferenced components.
 - Declare error responses on your endpoints (`[ProducesResponseType]`, `.ProducesProblem()`); the packages wrap what is
   declared and add only the 500. A `Result<T>` endpoint reports `200 → T` through ApiExplorer; add the error statuses it

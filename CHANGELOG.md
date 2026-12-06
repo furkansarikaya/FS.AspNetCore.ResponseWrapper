@@ -106,7 +106,7 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
   `metadata.pagination`, ignores unknown fields and returns 400 for malformed or oversized lists. It is off by default.
 - Transformation: namespace is `FS.AspNetCore.ResponseWrapper.Transformation` (was `.Attributes` / `.Models`).
 - Caching: rebuilt on ASP.NET Core Output Caching. Hits return the stored `data` bytes with fresh `requestId`,
-  `timestamp`, `correlationId` and `executionTimeMs`. Storage is the application's `IOutputCacheStore`. Endpoints opt in
+  `timestamp`, `correlationId`, `executionTimeMs`, `version` and `path`. Storage is the application's `IOutputCacheStore`. Endpoints opt in
   with `[OutputCache(PolicyName = ...)]` / `.CacheOutput(...)`.
 - Extensions: references only core, Caching and Transformation.
 
@@ -199,8 +199,8 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
   that object rewritten on hits; only objects with a root boolean `success` are refreshed.
 - Caching: a hit of an endpoint the wrapper does not wrap (no `.WithResponseWrapper()`, a controller without
   `[ApiController]`, `[SkipApiResponseWrapper]`, an `ExcludedPaths` entry) whose own JSON had a root `success` and
-  `metadata` got `metadata.cache` added to that object and an `X-Correlation-ID` header the miss did not have. Hits are
-  refreshed only for wrapped endpoints (`ResponseWrapperEndpoints.IsWrapped`); others are replayed exactly as stored.
+  `metadata` got `metadata.cache` added to that object and an `X-Correlation-ID` header the miss did not have. Such hits
+  are replayed exactly as stored (see the next entry for how envelopes are recognized).
 - Caching: a wrapped endpoint returning a type listed in `ExcludedTypes` whose JSON had a root `success` and `metadata`
   got that object rewritten on hits (`metadata.cache` added, `requestId`, `timestamp` and `correlationId` replaced). Only
   entries the core reported as envelopes (`IResponseEnvelopeFeature`) are rewritten now; others are replayed as stored.
@@ -238,7 +238,6 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
   an empty or whitespace one was silently ignored; a `null` `ExcludedPaths`, `EchoedRequestHeaders` or `ExcludedTypes`
   array threw `NullReferenceException` from the validator; a blank `ExcludedPaths` entry got the misleading
   "must start with '/'" message. `ValidateOnStart` now rejects all of them with a message naming the option.
-
 - OpenAPI: the Swashbuckle schema filter crashed because its options were not registered; registration overloads were
   ambiguous (CS0121) in Swashbuckle, NSwag and Scalar; NSwag wrapped non-API endpoints and added fake 400/401 responses;
   Scalar ignored the route pattern and overwrote the document title.

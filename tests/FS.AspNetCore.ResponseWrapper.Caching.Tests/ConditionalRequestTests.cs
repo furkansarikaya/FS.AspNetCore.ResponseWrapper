@@ -93,4 +93,28 @@ public sealed class ConditionalRequestTests
         revalidated.StatusCode.ShouldBe(HttpStatusCode.NotModified);
         revalidated.Body.ShouldBeEmpty();
     }
+
+    [Fact]
+    public async Task Get_ApplicationETagOnNotModified_IsKept()
+    {
+        await using var app = await CachingTestApp.StartAsync();
+
+        var response = await app.GetAsync("/minimal/own-304");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotModified);
+        response.Headers.ETag.ShouldBe(new EntityTagHeaderValue("\"v1\""));
+    }
+
+    [Theory]
+    [InlineData("/api/cached/cookie")]
+    [InlineData("/api/cached/no-store")]
+    public async Task Get_ResponseNotStored_HasNoGeneratedETag(string url)
+    {
+        await using var app = await CachingTestApp.StartAsync();
+
+        var response = await app.GetAsync(url);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Headers.ETag.ShouldBeNull();
+    }
 }

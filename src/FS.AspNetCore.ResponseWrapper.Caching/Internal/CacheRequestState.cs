@@ -3,6 +3,7 @@ using FS.AspNetCore.ResponseWrapper.Context;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.OutputCaching;
+using Microsoft.Extensions.Primitives;
 using Microsoft.Net.Http.Headers;
 
 namespace FS.AspNetCore.ResponseWrapper.Caching.Internal;
@@ -61,7 +62,10 @@ internal sealed class CacheRequestState(
     /// <summary>The response is a <c>success: false</c> envelope.</summary>
     public bool IsFailureEnvelope => _sniffer.IsFailure;
 
-    public bool ETagAdded { get; set; }
+    /// <summary>
+    /// The weak <c>ETag</c> the policy issued for the entry this request may store, when the application set none.
+    /// </summary>
+    public string? IssuedETag { get; set; }
 
     public bool IsAttached => CacheContext is not null;
 
@@ -150,12 +154,42 @@ internal sealed class CacheRequestState(
         var response = HttpContext.Response;
         response.Headers.Remove(StoredAtHeader);
         response.Headers.Remove(EnvelopeHeader);
-        if (ETagAdded && !IsHit && response.StatusCode != StatusCodes.Status200OK)
+        // The issued ETag names a stored entry: a response that is not stored (an error, Set-Cookie, no-store, a failure
+        // envelope) must not carry it. Output Caching asks the policy only after the body is written, so the same rules
+        // are applied here, when the headers are final.
+        if (!IsHit && !(CacheContext is { AllowCacheStorage: true } && MayStore()))
         {
-            response.Headers.Remove(HeaderNames.ETag);
+            RemoveIssuedETag();
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Whether the response may be stored: a <c>200</c> with no <c>Set-Cookie</c>, no <c>no-store</c> / <c>private</c>
+    /// directive, no user who signed in during the request and no <c>success: false</c> envelope.
+    /// </summary>
+    public bool MayStore()
+    {
+        var response = HttpContext.Response;
+
+        return response.StatusCode == StatusCodes.Status200OK
+            && StringValues.IsNullOrEmpty(response.Headers.SetCookie)
+            && !HeaderUtilities.ContainsCacheDirective(response.Headers.CacheControl, CacheControlHeaderValue.NoStoreString)
+            && !HeaderUtilities.ContainsCacheDirective(response.Headers.CacheControl, CacheControlHeaderValue.PrivateString)
+            && !HeaderUtilities.ContainsCacheDirective(HttpContext.Request.Headers.CacheControl, CacheControlHeaderValue.NoStoreString)
+            && (WasAuthenticated || !ResponseWrapperCachePolicy.IsAuthenticated(HttpContext.User))
+            && !IsFailureEnvelope;
+    }
+
+    /// <summary>Removes the issued <c>ETag</c>, unless the application has replaced it with its own.</summary>
+    public void RemoveIssuedETag()
+    {
+        var headers = HttpContext.Response.Headers;
+        if (IssuedETag is not null && headers.ETag == IssuedETag)
+        {
+            headers.Remove(HeaderNames.ETag);
+        }
     }
 
     /// <summary>UTF-8 JSON: <c>application/json</c> or a <c>+json</c> media type without a non-UTF-8 charset.</summary>

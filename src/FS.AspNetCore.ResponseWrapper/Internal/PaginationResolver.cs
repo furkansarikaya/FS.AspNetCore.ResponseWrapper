@@ -50,8 +50,7 @@ internal sealed class PaginationResolver(IOptions<ResponseWrapperOptions> option
             return source => new PageParts(clean(mapping.Items(source)), mapping.Pagination(source));
         }
 
-        var pagedInterface = type.GetInterfaces()
-            .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IPagedResult<>));
+        var pagedInterface = FindPagedInterface(type);
         if (pagedInterface is not null)
         {
             var itemType = pagedInterface.GetGenericArguments()[0];
@@ -65,6 +64,16 @@ internal sealed class PaginationResolver(IOptions<ResponseWrapperOptions> option
 
         return _options.EnableDuckTypedPagination ? CreateDuckPlan(type) : null;
     }
+
+    /// <summary>
+    /// The <see cref="IPagedResult{T}"/> <paramref name="type"/> implements, or <paramref name="type"/> itself when it is
+    /// that interface (a declared <c>IPagedResult&lt;T&gt;</c> return type).
+    /// </summary>
+    private static Type? FindPagedInterface(Type type) =>
+        IsPagedInterface(type) ? type : Array.Find(type.GetInterfaces(), IsPagedInterface);
+
+    private static bool IsPagedInterface(Type type) =>
+        type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IPagedResult<>);
 
     private static PageParts FromInterface<T>(object source)
     {
@@ -103,8 +112,7 @@ internal sealed class PaginationResolver(IOptions<ResponseWrapperOptions> option
             return mapping.ItemType;
         }
 
-        var pagedInterface = type.GetInterfaces()
-            .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IPagedResult<>));
+        var pagedInterface = FindPagedInterface(type);
         if (pagedInterface is not null)
         {
             return pagedInterface.GetGenericArguments()[0];

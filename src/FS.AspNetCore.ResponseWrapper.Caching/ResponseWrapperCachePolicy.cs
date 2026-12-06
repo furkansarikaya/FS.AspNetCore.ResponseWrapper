@@ -94,8 +94,8 @@ public sealed class ResponseWrapperCachePolicy : IOutputCachePolicy
         headers[CacheRequestState.StoredAtHeader] = state.RequestTime.ToString("O", CultureInfo.InvariantCulture);
         if (_options.EnableETag && StringValues.IsNullOrEmpty(headers.ETag))
         {
-            headers.ETag = $"W/\"{RandomNumberGenerator.GetHexString(32, lowercase: true)}\"";
-            state.ETagAdded = true;
+            state.IssuedETag = $"W/\"{RandomNumberGenerator.GetHexString(32, lowercase: true)}\"";
+            headers.ETag = state.IssuedETag;
         }
 
         return ValueTask.CompletedTask;
@@ -111,10 +111,7 @@ public sealed class ResponseWrapperCachePolicy : IOutputCachePolicy
             // when the stored entry has none.
             var headers = context.HttpContext.Response.Headers;
             headers.Remove(CacheRequestState.StoredAtHeader);
-            if (state.ETagAdded)
-            {
-                headers.Remove(HeaderNames.ETag);
-            }
+            state.RemoveIssuedETag();
         }
 
         return ValueTask.CompletedTask;
@@ -122,7 +119,7 @@ public sealed class ResponseWrapperCachePolicy : IOutputCachePolicy
 
     ValueTask IOutputCachePolicy.ServeResponseAsync(OutputCacheContext context, CancellationToken cancellationToken)
     {
-        if (GetAttachedState(context) is { } state && context.AllowCacheStorage && !MayStore(state))
+        if (GetAttachedState(context) is { } state && context.AllowCacheStorage && !state.MayStore())
         {
             context.AllowCacheStorage = false;
         }
@@ -134,20 +131,6 @@ public sealed class ResponseWrapperCachePolicy : IOutputCachePolicy
         context.HttpContext.Features.Get<CacheRequestState>() is { } state && ReferenceEquals(state.CacheContext, context)
             ? state
             : null;
-
-    private static bool MayStore(CacheRequestState state)
-    {
-        var httpContext = state.HttpContext;
-        var response = httpContext.Response;
-
-        return response.StatusCode == StatusCodes.Status200OK
-            && StringValues.IsNullOrEmpty(response.Headers.SetCookie)
-            && !HeaderUtilities.ContainsCacheDirective(response.Headers.CacheControl, CacheControlHeaderValue.NoStoreString)
-            && !HeaderUtilities.ContainsCacheDirective(response.Headers.CacheControl, CacheControlHeaderValue.PrivateString)
-            && !HeaderUtilities.ContainsCacheDirective(httpContext.Request.Headers.CacheControl, CacheControlHeaderValue.NoStoreString)
-            && (state.WasAuthenticated || !IsAuthenticated(httpContext.User))
-            && !state.IsFailureEnvelope;
-    }
 
     private bool IsCacheable(HttpContext httpContext, out string? userKey)
     {
@@ -196,7 +179,7 @@ public sealed class ResponseWrapperCachePolicy : IOutputCachePolicy
 
     private static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
-    private static bool IsAuthenticated(ClaimsPrincipal user) => user.Identities.Any(static i => i.IsAuthenticated);
+    internal static bool IsAuthenticated(ClaimsPrincipal user) => user.Identities.Any(static i => i.IsAuthenticated);
 
     private static string? ResolveUserId(ClaimsPrincipal user) =>
         NonEmpty(user.FindFirst(ClaimTypes.NameIdentifier)?.Value)

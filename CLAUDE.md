@@ -61,8 +61,15 @@ first: `Result<T>.With*()` → `IResponseContext` (scoped, success responses onl
 every envelope: transformers → pagination (`PaginationResolver`) → metadata (`ResponseMetadataBuilder`) → typed
 `ApiResponse<T>` → enrichers (ordered; `IsCritical` enrichers fail the request) → `ResponseContext.Complete()`.
 `RequestTracking` (an `HttpContext` feature) fixes request id, timestamp, start time and correlation id once per request
-so success and error envelopes agree. `RequestFilter.IsExcluded` (segment-wise `ExcludedPaths`,
-`[SkipApiResponseWrapper]`) is shared by both paths.
+so success and error envelopes agree. `RequestFilter.IsExcluded` (segment-wise `ExcludedPaths` through the public
+`ResponseWrapperEndpoints.IsExcludedPath`, `[SkipApiResponseWrapper]`) is shared by both paths. Data keeps its runtime
+type unless the declared type has a polymorphic JSON contract (`Internal/DeclaredTypeRule`), so `$type` survives.
+An action returning an `IResult` (`TypedResults`, `Results<…>`) reaches the filter as `Internal/HttpResultActionResult`:
+`Internal/HttpResultTypeMapper` decorates MVC's public `IActionResultTypeMapper`, and the filter applies the Minimal API
+rules below to it (`Internal/HttpResultReader` reads status, value, declared type and `Location`).
+Every composed envelope (and an `ApiResponse<T>` a wrapped endpoint returns) is reported through the public
+`Context/IResponseEnvelopeFeature` before the body is written, so add-ons can tell an envelope from a look-alike body;
+exception-handler envelopes only set a feature that is already installed.
 
 **Minimal APIs.** `.WithResponseWrapper()` / `.SkipResponseWrapper()` (`ResponseWrapperEndpointConventionBuilderExtensions`)
 add `Internal/ResponseWrapperEndpointFilter`, which reuses the composer, registry and writer: typed results keep status
@@ -70,8 +77,8 @@ and `Location`, `Results<…>` unions are unwrapped, error results become error 
 through. `Result`/`Result<T>` implement `IResult` (minimal endpoints without the filter), `IConvertToActionResult` (MVC
 still sees an `ObjectResult`) and `IEndpointMetadataProvider` (marker + `200 → T`).
 `Endpoints/ResponseWrapperEndpoints` is the public rule other packages must use instead of re-implementing it:
-`IsWrapped(metadata, options)` (is this endpoint wrapped?) and `GetPageItemType(type, options)` (is this type reshaped
-into `data.items`?).
+`IsWrapped(metadata, options)` (is this endpoint wrapped?), `IsExcludedPath(path, options)` and
+`GetPageItemType(type, options)` (is this type reshaped into `data.items`?).
 
 **Pagination** is detected only on the root object, in this order: a `MapPagination<TSource,TItem>` mapping,
 `IPagedResult<T>`, `IPagedResult` (metadata only), then the strict duck-typed shape (exactly `Items` + the six paging
@@ -80,8 +87,9 @@ properties). Data becomes `{ items }`, paging goes to `metadata.pagination`.
 **Error path.** `Internal/ErrorRegistry` is the single exception→status table (`options.MapException<T>`,
 `MapErrorType`); built-in exceptions are registrations, not `catch` blocks, and the most-derived registered type wins.
 `Result<T>` failures, `IExceptionHandler` (`ResponseWrapperExceptionHandler`, via `app.UseExceptionHandler()`), the
-`[Obsolete]` `GlobalExceptionHandlingMiddleware` and ≥ 400 MVC results all go through `ErrorResponseWriter`, which
-writes an envelope or RFC 9457 ProblemDetails (`options.ErrorFormat`). Exceptions from endpoints that are not wrapped
+`[Obsolete]` `GlobalExceptionHandlingMiddleware` and ≥ 400 results (MVC and minimal) are described by the registry and
+written as an envelope (`EnvelopeComposer.ComposeErrorAsync`; MVC results stay `ObjectResult`s) or as RFC 9457
+ProblemDetails (`ErrorResponseWriter`, through `IProblemDetailsService`), per `options.ErrorFormat`. Exceptions from endpoints that are not wrapped
 (minimal endpoints without the filter, non-API controllers, Razor pages) always get ProblemDetails, still with the
 registry's status and code. 500s never echo exception text unless the exception opts in (`Data["ExposeMessage"]`).
 Nothing is written once the response has started.
@@ -109,9 +117,12 @@ are opt-in (`Include*`, `EchoedRequestHeaders`). Incoming correlation ids are va
 application chooses exporters, cache stores and UI packages. Registration is an idempotent `AddResponseWrapper…()` or an
 options extension; none calls `BuildServiceProvider()`.
 - Transformation: `[Mask]` is a System.Text.Json contract modifier on the host's MVC and Minimal API `JsonOptions`;
+  MVC output formatters that do not write with those options (XML, Newtonsoft, a JSON formatter with its own options)
+  are wrapped in `MaskingOutputFormatter`, which declines any type with a `[Mask]` member in its graph.
   `?fields=` prunes the serialized data in an `AfterPagination` transformer (`IResponseTransformer.Stage`).
 - Caching: on ASP.NET Core Output Caching; `UseResponseWrapperCaching()` replaces `UseOutputCache()` and rewrites only
-  `metadata` fields of cached envelopes on hits. Never caches errors or authenticated responses (unless `VaryByUser`).
+  `metadata` fields on hits, and only of entries the core reported as envelopes (`IResponseEnvelopeFeature`, recorded
+  with the stored headers); everything else is replayed as stored. Never caches errors or authenticated responses (unless `VaryByUser`).
 - Extensions: presets (`Minimal`, `Standard`, `Full`) over core + Transformation + Caching only.
 - OpenApi (Microsoft.AspNetCore.OpenApi), Swashbuckle, NSwag: one shared document shape (`ApiResponseOf{T}`,
   `ApiResponseOfPageOf{Item}`, `ApiErrorResponse`, ProblemDetails mode) decided by `IsWrapped`/`GetPageItemType`; a change

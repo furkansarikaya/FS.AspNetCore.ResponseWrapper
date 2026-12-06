@@ -54,6 +54,17 @@ public sealed class PageItemTypeTests
     }
 
     [Fact]
+    public void GetPageItemType_DeclaredPagedResultInterface_ReturnsItemType()
+    {
+        // ActionResult<IPagedResult<Item>> returning a PagedResult<Item>: the runtime writes { items } like any page.
+        var options = new ResponseWrapperOptions();
+
+        var itemType = ResponseWrapperEndpoints.GetPageItemType(typeof(IPagedResult<Item>), options);
+
+        itemType.ShouldBe(typeof(Item));
+    }
+
+    [Fact]
     public void GetPageItemType_StrictDuckTypedPage_ReturnsItemType()
     {
         var options = new ResponseWrapperOptions();

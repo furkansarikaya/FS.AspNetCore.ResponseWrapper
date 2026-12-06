@@ -47,6 +47,12 @@ internal sealed class ResultResponseWriter(
 
             // Unwrapped errors fall back to RFC 9457 rather than exposing the Result object.
             var format = _options.WrapErrorResponses && applies ? _options.ErrorFormat : ErrorResponseFormat.ProblemDetails;
+            if (format == ErrorResponseFormat.Envelope)
+            {
+                // Like MVC's failed Result: an envelope composed outside the exception handler is always reported.
+                ResponseEnvelopeFeature.Mark(httpContext);
+            }
+
             await writer.WriteAsync(httpContext, error, overrides, exception: null, format);
             return;
         }

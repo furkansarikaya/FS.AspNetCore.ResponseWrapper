@@ -10,14 +10,15 @@ internal readonly record struct FreshMetadata(
     string? CorrelationId,
     long ExecutionTimeMs,
     CacheInfo? Cache,
-    string? Version = null);
+    string? Version = null,
+    string? Path = null);
 
 /// <summary>The <c>metadata.cache</c> block of a hit.</summary>
 internal readonly record struct CacheInfo(DateTime StoredAt, long AgeSeconds);
 
 /// <summary>
 /// Replaces the per-request fields of a cached envelope's root <c>metadata</c> object (<c>requestId</c>, <c>timestamp</c>,
-/// <c>correlationId</c>, <c>executionTimeMs</c>, <c>version</c>) and adds <c>metadata.cache</c>. Works on the raw bytes: only those values
+/// <c>correlationId</c>, <c>executionTimeMs</c>, <c>version</c>, <c>path</c>) and adds <c>metadata.cache</c>. Works on the raw bytes: only those values
 /// are spliced, every other byte (including all of <c>data</c>) is copied unchanged. Fields absent from the cached
 /// envelope are not added, so host options that turned them off stay respected.
 /// </summary>
@@ -31,6 +32,7 @@ internal static class CachedEnvelopeRewriter
         CorrelationId,
         ExecutionTimeMs,
         Version,
+        Path,
         Cache,
     }
 
@@ -70,7 +72,7 @@ internal static class CachedEnvelopeRewriter
         {
             var isMetadata = JsonNames.Equals(ref reader, "metadata"u8);
             var isSuccess = !isMetadata && JsonNames.Equals(ref reader, "success"u8);
-            var pascalCase = isMetadata && IsUpper(ref reader);
+            var names = isMetadata && IsUpper(ref reader) ? CacheBlockNames.PascalCase : CacheBlockNames.CamelCase;
             reader.Read();
 
             if (isSuccess)
@@ -91,13 +93,20 @@ internal static class CachedEnvelopeRewriter
             }
 
             hasMetadata = true;
-            CollectMetadataEdits(ref reader, fresh, pascalCase, edits);
+            CollectMetadataEdits(ref reader, fresh, names, edits);
         }
 
         return hasSuccess && hasMetadata;
     }
 
-    private static void CollectMetadataEdits(ref Utf8JsonReader reader, FreshMetadata fresh, bool pascalCase, List<Edit> edits)
+    /// <param name="reader">The reader, on the start of the root <c>metadata</c> object.</param>
+    /// <param name="fresh">The values of the current request.</param>
+    /// <param name="names">
+    /// Names of the <c>cache</c> block, from the casing of <c>metadata</c>; replaced by the naming policy recognized from
+    /// the <c>requestId</c> name when it is a built-in one (snake_case, kebab-case).
+    /// </param>
+    /// <param name="edits">Receives the edits.</param>
+    private static void CollectMetadataEdits(ref Utf8JsonReader reader, FreshMetadata fresh, CacheBlockNames names, List<Edit> edits)
     {
         var hasProperties = false;
         var cacheWritten = false;
@@ -106,6 +115,11 @@ internal static class CachedEnvelopeRewriter
         {
             hasProperties = true;
             var field = Classify(ref reader);
+            if (field == Field.RequestId)
+            {
+                names = CacheBlockNames.FromRequestIdName(ref reader) ?? names;
+            }
+
             reader.Read();
             var start = (int)reader.TokenStartIndex;
             var tokenType = reader.TokenType;
@@ -119,7 +133,8 @@ internal static class CachedEnvelopeRewriter
                 Field.CorrelationId when fresh.CorrelationId is { } correlationId => Write(w => w.WriteStringValue(correlationId)),
                 Field.ExecutionTimeMs when tokenType == JsonTokenType.Number => Write(w => w.WriteNumberValue(fresh.ExecutionTimeMs)),
                 Field.Version when fresh.Version is { } version && tokenType == JsonTokenType.String => Write(w => w.WriteStringValue(version)),
-                Field.Cache when fresh.Cache is { } cache => WriteCache(cache, pascalCase, withName: false),
+                Field.Path when fresh.Path is { } path && tokenType == JsonTokenType.String => Write(w => w.WriteStringValue(path)),
+                Field.Cache when fresh.Cache is { } cache => WriteCache(cache, names, withName: false),
                 _ => null,
             };
 
@@ -134,7 +149,7 @@ internal static class CachedEnvelopeRewriter
         if (fresh.Cache is { } info && !cacheWritten)
         {
             var position = (int)reader.TokenStartIndex;
-            var property = WriteCache(info, pascalCase, withName: true);
+            var property = WriteCache(info, names, withName: true);
             edits.Add(new Edit(position, position, hasProperties ? [(byte)',', .. property] : property));
         }
     }
@@ -166,6 +181,11 @@ internal static class CachedEnvelopeRewriter
             return Field.Version;
         }
 
+        if (JsonNames.Equals(ref reader, "path"u8))
+        {
+            return Field.Path;
+        }
+
         return JsonNames.Equals(ref reader, "cache"u8) ? Field.Cache : Field.Other;
     }
 
@@ -175,19 +195,19 @@ internal static class CachedEnvelopeRewriter
         return first is >= (byte)'A' and <= (byte)'Z';
     }
 
-    private static byte[] WriteCache(CacheInfo cache, bool pascalCase, bool withName) => Write(writer =>
+    private static byte[] WriteCache(CacheInfo cache, CacheBlockNames names, bool withName) => Write(writer =>
     {
         if (withName)
         {
             // Inside a property list the writer needs an object around the property; strip it below.
             writer.WriteStartObject();
-            writer.WritePropertyName(pascalCase ? "Cache" : "cache");
+            writer.WritePropertyName(names.Cache);
         }
 
         writer.WriteStartObject();
-        writer.WriteBoolean(pascalCase ? "Hit" : "hit", true);
-        writer.WriteString(pascalCase ? "StoredAt" : "storedAt", cache.StoredAt);
-        writer.WriteNumber(pascalCase ? "Age" : "age", cache.AgeSeconds);
+        writer.WriteBoolean(names.Hit, true);
+        writer.WriteString(names.StoredAt, cache.StoredAt);
+        writer.WriteNumber(names.Age, cache.AgeSeconds);
         writer.WriteEndObject();
 
         if (withName)

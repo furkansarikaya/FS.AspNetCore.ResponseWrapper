@@ -364,6 +364,21 @@ public sealed class OperationBehaviorTests
     }
 
     [Fact]
+    public async Task Document_MinimalApiOnlyApp_UsesHttpJsonOptionsNamingLikeSwashbuckle()
+    {
+        // Without MVC, Swashbuckle (and the runtime) use the Minimal API JsonOptions, not MVC's.
+        await using var app = await SwaggerTestApp.StartAsync(
+            addControllers: false,
+            configureServices: services => services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = null));
+
+        var doc = await app.GetDocumentAsync();
+
+        doc.Component("ApiResponseOfUserDto")["properties"]!.AsObject().Select(p => p.Key).ShouldBe(
+            ["Success", "Data", "Message", "Metadata", "StatusCode"], ignoreOrder: true);
+        doc.Component("ResponseMetadata")["properties"]!.AsObject().Select(p => p.Key).ShouldContain("RequestId");
+    }
+
+    [Fact]
     public async Task Document_AddOnNotRegistered_LeavesResponsesUntouched()
     {
         await using var app = await SwaggerTestApp.StartAsync(addAddOn: false);

@@ -103,6 +103,40 @@ public sealed class EnvelopeFeatureTests
         probe.IsEnvelope.ShouldBe(expected);
     }
 
+    [Theory]
+    [InlineData("/minimal/result-failure")]
+    [InlineData("/unwrapped/result-failure")]
+    public async Task Minimal_FailedResult_NoFeatureInstalled_CoreAddsItsOwn(string url)
+    {
+        bool? isEnvelope = null;
+        await using var app = await TestApp.StartAsync(
+            configurePipeline: pipeline => pipeline.Use(async (context, next) =>
+            {
+                await next(context);
+                isEnvelope = context.Features.Get<IResponseEnvelopeFeature>()?.IsEnvelope;
+            }),
+            endpoints: MapMinimal);
+
+        var response = await app.GetAsync(url);
+
+        response.StatusCode.ShouldBe(System.Net.HttpStatusCode.NotFound);
+        isEnvelope.ShouldBe(true);
+    }
+
+    [Fact]
+    public async Task Minimal_FailedResult_ProblemDetails_IsNotEnvelope()
+    {
+        var probe = new EnvelopeProbe();
+        await using var app = await TestApp.StartAsync(
+            o => o.ErrorFormat = ErrorResponseFormat.ProblemDetails,
+            configurePipeline: probe.Install,
+            endpoints: MapMinimal);
+
+        await app.GetAsync("/minimal/result-failure");
+
+        probe.IsEnvelope.ShouldBeFalse();
+    }
+
     [Fact]
     public async Task Minimal_ExcludedPath_IsNotEnvelope()
     {
@@ -130,8 +164,10 @@ public sealed class EnvelopeFeatureTests
         api.MapGet("/excluded", () => new Excluded(true, "plain"));
         api.MapGet("/excluded-result", () => Result<Excluded>.Success(new Excluded(true, "plain")));
         api.MapGet("/text", () => TypedResults.Text("plain"));
+        api.MapGet("/result-failure", () => Result<UserDto>.Failure(Error.NotFound("No such user")));
         endpoints.MapGet("/unwrapped/value", () => new UserDto(1, "Ada"));
         endpoints.MapGet("/unwrapped/result", () => Result<UserDto>.Success(new UserDto(1, "Ada")));
+        endpoints.MapGet("/unwrapped/result-failure", () => Result<UserDto>.Failure(Error.NotFound("No such user")));
     }
 
     /// <summary>An add-on's feature: records the answer and whether it came before the body was written.</summary>

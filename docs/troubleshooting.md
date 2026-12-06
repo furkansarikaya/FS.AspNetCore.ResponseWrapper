@@ -111,7 +111,13 @@ deeper than `MaxFieldDepth`. Unknown field names do not cause errors; they are i
 
 ## Cached responses show an old `requestId`
 
-The caching middleware is missing: use `UseResponseWrapperCaching()`, which adds it together with Output Caching.
+- The endpoint uses an Output Caching policy of its own (`.CacheOutput()`, `[OutputCache(Duration = 60)]`) instead of
+  `ResponseWrapperCaching.PolicyName` or `ResponseWrapperCachePolicy`: those entries are replayed byte for byte. (Under a
+  bare `UseOutputCache()` the ResponseWrapper policy does not cache at all.)
+- The application uses a custom `PropertyNamingPolicy`: the cache recognizes the metadata fields under the built-in
+  policies only.
+- The stored response was compressed by a middleware placed after `UseResponseWrapperCaching()`: put response
+  compression before it.
 
 ## Telemetry tags do not appear
 

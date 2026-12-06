@@ -3,8 +3,10 @@
 `FS.AspNetCore.ResponseWrapper.Caching` caches wrapped responses with
 [ASP.NET Core Output Caching](https://learn.microsoft.com/aspnet/core/performance/caching/output). A cache hit returns
 the stored `data` byte for byte, but with fresh request metadata — its own `requestId`, `timestamp`, `correlationId`,
-`executionTimeMs` and `version` (from the request's `X-API-Version` / `?version=`, validated as in the core) — plus a
-`metadata.cache` block. The cache key does not vary on `X-API-Version`: if `data` differs per version, add
+`executionTimeMs`, `path` (the cache key ignores path casing) and `version` (from the request's `X-API-Version` /
+`?version=`, validated as in the core) — plus a `metadata.cache` block. The fields are found under any of
+System.Text.Json's built-in naming policies (none, camelCase, snake_case, kebab-case), and `metadata.cache` is named
+the same way; a field a custom naming policy spells differently is replayed as stored. The cache key does not vary on `X-API-Version`: if `data` differs per version, add
 `VaryByHeader("X-API-Version")` to the endpoint's Output Caching policy.
 
 ```bash
@@ -208,8 +210,9 @@ cache store, so user ids do not appear in Redis keys or logs. `UseAuthentication
 
 ## ETag and 304
 
-With `EnableETag` (default `true`) a stored response gets a weak `ETag` unique to the stored entry (an `ETag` set by the
-application is kept). A request with a matching `If-None-Match` gets `304 Not Modified` without a body, with a fresh
+With `EnableETag` (default `true`) a stored response gets a weak `ETag` unique to the stored entry; a response that is
+not stored (see [What is never cached](#what-is-never-cached)) gets none. An `ETag` set by the application is kept, on
+any status. A request with a matching `If-None-Match` gets `304 Not Modified` without a body, with a fresh
 `X-Correlation-ID`.
 
 ## Eviction

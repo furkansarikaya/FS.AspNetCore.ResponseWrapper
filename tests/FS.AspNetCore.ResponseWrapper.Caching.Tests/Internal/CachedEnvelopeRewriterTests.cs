@@ -133,6 +133,23 @@ public sealed class CachedEnvelopeRewriterTests
     }
 
     [Theory]
+    [InlineData(
+        """{"success":true,"metadata":{"request_id":"req-1","timestamp":"t","execution_time_ms":500,"correlation_id":"corr-1"}}""",
+        """{"success":true,"metadata":{"request_id":"req-2","timestamp":"2026-12-06T10:00:30Z","execution_time_ms":7,"correlation_id":"corr-2","cache":{"hit":true,"stored_at":"2026-12-06T10:00:00Z","age":30}}}""")]
+    [InlineData(
+        """{"SUCCESS":true,"METADATA":{"REQUEST_ID":"req-1","CORRELATION_ID":"corr-1"}}""",
+        """{"SUCCESS":true,"METADATA":{"REQUEST_ID":"req-2","CORRELATION_ID":"corr-2","CACHE":{"HIT":true,"STORED_AT":"2026-12-06T10:00:00Z","AGE":30}}}""")]
+    [InlineData(
+        """{"success":true,"metadata":{"request-id":"req-1","execution-time-ms":500,"correlation-id":"corr-1"}}""",
+        """{"success":true,"metadata":{"request-id":"req-2","execution-time-ms":7,"correlation-id":"corr-2","cache":{"hit":true,"stored-at":"2026-12-06T10:00:00Z","age":30}}}""")]
+    public void TryRewrite_SnakeOrKebabCaseMetadata_RefreshesFieldsAndNamesCacheBlockAlike(string json, string expected)
+    {
+        var result = Rewrite(json);
+
+        result.ShouldBe(expected);
+    }
+
+    [Theory]
     [InlineData("[1,2]")]
     [InlineData("\"text\"")]
     [InlineData("{\"data\":1}")]

@@ -4,9 +4,11 @@ using FS.AspNetCore.ResponseWrapper.Endpoints;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.SwaggerGen;
+using HttpJsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
 using MvcJsonOptions = Microsoft.AspNetCore.Mvc.JsonOptions;
 
 namespace FS.AspNetCore.ResponseWrapper.OpenApi.Swashbuckle.Internal;
@@ -19,13 +21,24 @@ internal sealed class ResponseWrapperOperationFilter(
     IOptions<ResponseWrapperOptions> wrapperOptions,
     IOptions<ResponseWrapperOpenApiOptions> openApiOptions,
     IOptions<SwaggerGenOptions> swaggerOptions,
-    IOptions<MvcJsonOptions> mvcJson) : IOperationFilter
+    IOptions<MvcJsonOptions> mvcJson,
+    IOptions<HttpJsonOptions> httpJson,
+    IServiceProvider services) : IOperationFilter
 {
     private const string JsonContentType = "application/json";
     private const string ProblemContentType = "application/problem+json";
 
     private readonly ResponseWrapperOptions _wrapper = wrapperOptions.Value;
     private readonly ResponseWrapperOpenApiOptions _openApi = openApiOptions.Value;
+
+    /// <summary>
+    /// The options Swashbuckle itself generates every schema with: MVC's <c>JsonOptions</c> when MVC is registered
+    /// (<see cref="IControllerFactory"/>, as Swashbuckle checks), else the Minimal API ones. The envelope and the data
+    /// inside it then never disagree within one document.
+    /// </summary>
+    private JsonSerializerOptions Json => services.GetService(typeof(IControllerFactory)) is not null
+        ? mvcJson.Value.JsonSerializerOptions
+        : httpJson.Value.SerializerOptions;
 
     public void Apply(OpenApiOperation operation, OperationFilterContext context)
     {
@@ -41,10 +54,7 @@ internal sealed class ResponseWrapperOperationFilter(
             return;
         }
 
-        // The policy Swashbuckle itself applies to every schema it generates (MVC JsonOptions), so the envelope and
-        // the data inside it never disagree within one document.
-        var schemas = new EnvelopeSchemas(
-            context.SchemaGenerator, context.SchemaRepository, mvcJson.Value.JsonSerializerOptions.PropertyNamingPolicy);
+        var schemas = new EnvelopeSchemas(context.SchemaGenerator, context.SchemaRepository, Json.PropertyNamingPolicy);
 
         operation.Responses ??= [];
         if (_wrapper.WrapSuccessResponses)
@@ -141,7 +151,7 @@ internal sealed class ResponseWrapperOperationFilter(
             if (asIs)
             {
                 envelope = schemas.Derived(
-                    declaredType, envelope, ResponseBodies.OwnEnvelopeMembers(declaredType, mvcJson.Value.JsonSerializerOptions));
+                    declaredType, envelope, ResponseBodies.OwnEnvelopeMembers(declaredType, Json));
             }
 
             foreach (var mediaType in content.Keys.ToArray())

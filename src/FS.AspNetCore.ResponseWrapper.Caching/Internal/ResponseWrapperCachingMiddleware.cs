@@ -83,7 +83,8 @@ internal sealed class ResponseWrapperCachingMiddleware(
             correlationId,
             (long)timeProvider.GetElapsedTime(state.StartTimestamp).TotalMilliseconds,
             _includeCacheMetadata ? new CacheInfo(storedAt.UtcDateTime, AgeSeconds(state.RequestTime, storedAt)) : null,
-            ResolveApiVersion(context.Request));
+            ResolveApiVersion(context.Request),
+            context.Request.Path.Value ?? string.Empty); // The cache key ignores path casing; the core reports the request's.
 
         if (CacheRequestState.IsJson(response.ContentType) && CachedEnvelopeRewriter.TryRewrite(body.Span, fresh, out var rewritten))
         {

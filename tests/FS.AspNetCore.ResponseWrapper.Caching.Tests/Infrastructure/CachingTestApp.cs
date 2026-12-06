@@ -259,5 +259,14 @@ public static class MinimalEndpoints
 
         app.MapPost("/minimal/post", (CallCounter calls) => new Item(calls.Increment(), "post"))
             .CacheOutput(ResponseWrapperCaching.PolicyName);
+
+        // Answers its own conditional request: its ETag must reach the client.
+        app.MapGet("/minimal/own-304", (HttpContext context, CallCounter calls) =>
+            {
+                calls.Increment();
+                context.Response.Headers.ETag = "\"v1\"";
+                return TypedResults.StatusCode(StatusCodes.Status304NotModified);
+            })
+            .CacheOutput(ResponseWrapperCaching.PolicyName);
     }
 }

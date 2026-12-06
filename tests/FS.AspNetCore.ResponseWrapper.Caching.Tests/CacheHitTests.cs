@@ -241,6 +241,35 @@ public sealed class CacheHitTests
     }
 
     [Fact]
+    public async Task Get_HitWithOtherPathCasing_ReportsItsOwnPath()
+    {
+        await using var app = await CachingTestApp.StartAsync();
+        await app.GetAsync("/api/cached/products");
+
+        var hit = await app.GetAsync("/API/Cached/Products");
+
+        app.Calls.Count.ShouldBe(1);
+        hit.Json.GetProperty("metadata").GetProperty("path").GetString().ShouldBe("/API/Cached/Products");
+    }
+
+    [Fact]
+    public async Task Get_SnakeCaseJson_HitGetsFreshRequestIdAndCorrelationId()
+    {
+        await using var app = await CachingTestApp.StartAsync(
+            configureServices: s => s.Configure<JsonOptions>(
+                o => o.JsonSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.SnakeCaseLower));
+        var miss = await app.GetAsync("/api/cached/products", r => r.WithCorrelationId("corr-1"));
+
+        var hit = await app.GetAsync("/api/cached/products", r => r.WithCorrelationId("corr-2"));
+
+        var metadata = hit.Json.GetProperty("metadata");
+        metadata.GetProperty("request_id").GetString()
+            .ShouldNotBe(miss.Json.GetProperty("metadata").GetProperty("request_id").GetString());
+        metadata.GetProperty("correlation_id").GetString().ShouldBe("corr-2");
+        metadata.GetProperty("cache").GetProperty("stored_at").ValueKind.ShouldBe(System.Text.Json.JsonValueKind.String);
+    }
+
+    [Fact]
     public async Task Head_SecondRequest_IsServedFromCache()
     {
         await using var app = await CachingTestApp.StartAsync();

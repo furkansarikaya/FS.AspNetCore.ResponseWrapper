@@ -31,13 +31,18 @@ public sealed class SwaggerTestApp : IAsyncDisposable
         Action<ResponseWrapperOptions>? configureWrapper = null,
         Action<ResponseWrapperOpenApiOptions>? configureOpenApi = null,
         Action<IServiceCollection>? configureServices = null,
-        bool addAddOn = true)
+        bool addAddOn = true,
+        bool addControllers = true)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
 
-        builder.Services.AddControllers().AddApplicationPart(typeof(SwaggerTestApp).Assembly);
+        if (addControllers)
+        {
+            builder.Services.AddControllers().AddApplicationPart(typeof(SwaggerTestApp).Assembly);
+        }
+
         builder.Services.AddEndpointsApiExplorer();
         builder.Services.AddSwaggerGen();
         builder.Services.AddResponseWrapper(options =>
@@ -60,7 +65,11 @@ public sealed class SwaggerTestApp : IAsyncDisposable
         var app = builder.Build();
         app.UseSwagger(); // before the exception handler: a failing document must throw, not become a 500 envelope
         app.UseExceptionHandler();
-        app.MapControllers();
+        if (addControllers)
+        {
+            app.MapControllers();
+        }
+
         MinimalEndpoints.Map(app);
 
         await app.StartAsync(TestContext.Current.CancellationToken);
