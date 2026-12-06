@@ -348,7 +348,10 @@ builder.Services.AddResponseWrapper(o => o.ErrorFormat = ErrorResponseFormat.Pro
 ```
 
 Error responses are then RFC 9457 `application/problem+json`, written through `IProblemDetailsService` (so
-`AddProblemDetails(o => o.CustomizeProblemDetails = ...)` applies). Success responses keep the envelope.
+`AddProblemDetails(o => o.CustomizeProblemDetails = ...)` applies). Success responses keep the envelope. Every error
+source — an exception, a `Result` failure, an MVC or minimal API error result — gets the same response: the same
+`Content-Type` (`application/problem+json`, without a `charset`) and the same body whatever the `Accept` header, also
+for `[ApiController]` actions with an XML output formatter.
 
 ```json
 {

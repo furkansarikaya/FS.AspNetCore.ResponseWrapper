@@ -8,6 +8,7 @@ namespace FS.AspNetCore.ResponseWrapper.Transformation.Masking;
 /// a JSON formatter with its own options...). It declines objects whose type graph has <see cref="MaskAttribute"/>
 /// members, so content negotiation picks the masked JSON formatter instead, or answers 406 when
 /// <c>ReturnHttpNotAcceptable</c> is set; a client can never get unmasked values by asking for another media type.
+/// It also declines <c>?fields=</c> output (a <c>JsonNode</c> as <c>data</c>), which only System.Text.Json can write.
 /// Every other object is written by the wrapped formatter as before.
 /// </summary>
 internal sealed class MaskingOutputFormatter(IOutputFormatter inner) : IOutputFormatter, IApiResponseTypeMetadataProvider

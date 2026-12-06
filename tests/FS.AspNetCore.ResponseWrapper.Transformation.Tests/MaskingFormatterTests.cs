@@ -83,10 +83,50 @@ public sealed class MaskingFormatterTests
         response.Body.ShouldNotContain("hunter2");
     }
 
+    [Theory]
+    [InlineData("/api/part?fields=name")]
+    [InlineData("/api/customer?fields=name")]
+    public async Task FieldSelectionWithAcceptXml_Was500_WritesSelectedFieldsAsJson(string url)
+    {
+        await using var app = await StartWithXmlAsync(configureTransformation: o => o.EnableFieldSelection = true);
+
+        var response = await app.GetAsync(url, "application/xml");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.MediaType.ShouldBe("application/json");
+        response.Data.GetRawText().ShouldContain("\"name\":");
+        response.Data.EnumerateObject().Count().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task FieldSelectionWithAcceptXmlAndReturnHttpNotAcceptable_Returns406()
+    {
+        await using var app = await StartWithXmlAsync(
+            configureMvc: mvc => mvc.ReturnHttpNotAcceptable = true,
+            configureTransformation: o => o.EnableFieldSelection = true);
+
+        var response = await app.GetAsync("/api/part?fields=name", "application/xml");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotAcceptable);
+    }
+
+    [Fact]
+    public async Task FieldSelectionEnabledWithoutFieldsQuery_AcceptXml_StillWritesXml()
+    {
+        await using var app = await StartWithXmlAsync(configureTransformation: o => o.EnableFieldSelection = true);
+
+        var response = await app.GetAsync("/api/part", "application/xml");
+
+        response.MediaType.ShouldBe("application/xml");
+        response.Body.ShouldContain("bolt");
+    }
+
     private static Task<TestApp> StartWithXmlAsync(
         Action<FS.AspNetCore.ResponseWrapper.Models.ResponseWrapperOptions>? configureWrapper = null,
-        Action<MvcOptions>? configureMvc = null) =>
+        Action<MvcOptions>? configureMvc = null,
+        Action<TransformationOptions>? configureTransformation = null) =>
         TestApp.StartAsync(
+            configureTransformation: configureTransformation,
             configureWrapper: configureWrapper,
             configureServices: services =>
             {

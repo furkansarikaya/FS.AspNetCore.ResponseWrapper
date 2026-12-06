@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using FS.AspNetCore.ResponseWrapper.Caching.Tests.Infrastructure;
@@ -313,5 +314,85 @@ public sealed class CacheSafetyTests
         await app.SendAsync(HttpMethod.Post, "/minimal/post");
 
         app.Calls.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Get_XmlEnvelopeHitReplayedStoredRequestMetadata_IsNotStored()
+    {
+        await using var app = await CachingTestApp.StartAsync(configureServices: AddXmlFormatter);
+        await app.GetAsync("/api/cached/part", r => Xml(r, "first-request"));
+
+        var second = await app.GetAsync("/api/cached/part", r => Xml(r, "second-request"));
+
+        app.Calls.Count.ShouldBe(2);
+        second.ContentHeaders.ContentType!.MediaType.ShouldBe("application/xml");
+        second.Body.ShouldContain("<CorrelationId>second-request</CorrelationId>");
+        second.Body.ShouldNotContain("first-request");
+    }
+
+    [Fact]
+    public async Task Get_JsonClientAfterXmlClient_GetsJsonEnvelope()
+    {
+        await using var app = await CachingTestApp.StartAsync(configureServices: AddXmlFormatter);
+        await app.GetAsync("/api/cached/part", r => Xml(r, "xml-client"));
+
+        var json = await app.GetAsync("/api/cached/part");
+
+        json.ContentHeaders.ContentType!.MediaType.ShouldBe("application/json");
+        json.Json.GetProperty("data").GetProperty("name").GetString().ShouldBe("bolt");
+    }
+
+    [Fact]
+    public async Task Get_JsonEnvelopeWithXmlFormatterRegistered_IsStillCached()
+    {
+        await using var app = await CachingTestApp.StartAsync(configureServices: AddXmlFormatter);
+        await app.GetAsync("/api/cached/part");
+
+        var second = await app.GetAsync("/api/cached/part");
+
+        app.Calls.Count.ShouldBe(1);
+        second.Metadata.GetProperty("cache").GetProperty("hit").GetBoolean().ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Get_EnvelopeCompressedInsideCachingHitReplayedStoredRequestMetadata_IsNotStored()
+    {
+        await using var app = await CachingTestApp.StartAsync(
+            configureServices: s => s.AddResponseCompression(),
+            usePipelineCaching: a =>
+            {
+                a.UseResponseWrapperCaching();
+                a.UseResponseCompression();
+            });
+        await GetGzipAsync(app, "first-request");
+
+        var second = await GetGzipAsync(app, "second-request");
+
+        app.Calls.Count.ShouldBe(2);
+        second.ShouldContain("\"correlationId\":\"second-request\"");
+        second.ShouldNotContain("first-request");
+    }
+
+    private static async Task<string> GetGzipAsync(CachingTestApp app, string correlationId)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/cached/products");
+        request.Headers.AcceptEncoding.ParseAdd("gzip");
+        request.Headers.Add("X-Correlation-ID", correlationId);
+        using var response = await app.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        response.Content.Headers.ContentEncoding.ShouldContain("gzip");
+        await using var gzip = new GZipStream(
+            await response.Content.ReadAsStreamAsync(TestContext.Current.CancellationToken),
+            CompressionMode.Decompress);
+        using var reader = new StreamReader(gzip);
+        return await reader.ReadToEndAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static void AddXmlFormatter(IServiceCollection services) =>
+        services.AddControllers().AddXmlDataContractSerializerFormatters();
+
+    private static void Xml(HttpRequestMessage request, string correlationId)
+    {
+        request.Headers.Accept.ParseAdd("application/xml");
+        request.Headers.Add("X-Correlation-ID", correlationId);
     }
 }

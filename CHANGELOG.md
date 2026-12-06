@@ -238,6 +238,20 @@ Upgrading from 10.x: see [docs/migration/upgrading-to-11.md](docs/migration/upgr
   an empty or whitespace one was silently ignored; a `null` `ExcludedPaths`, `EchoedRequestHeaders` or `ExcludedTypes`
   array threw `NullReferenceException` from the validator; a blank `ExcludedPaths` entry got the misleading
   "must start with '/'" message. `ValidateOnStart` now rejects all of them with a message naming the option.
+- `metadata.query.executedQueries` was written as `null` when no `string[]` was supplied, while the envelope omits every
+  other `null`; it is omitted too.
+- `ErrorFormat = ProblemDetails`: a `Result` failure or an error result of an `[ApiController]` action was sent as
+  `application/problem+json; charset=utf-8` (or `application/problem+xml` with an XML formatter and
+  `Accept: application/xml`) while exceptions were sent as `application/problem+json`; a client whose `Accept` header had no JSON media type got a
+  problem without `type` and `traceId` and without `CustomizeProblemDetails` applied. Every error source now sends the
+  same `application/problem+json` response whatever the `Accept` header.
+- Transformation: `?fields=` on an MVC action with an XML output formatter registered and `Accept: application/xml`
+  failed with a 500 (the selection, a `JsonNode`, cannot be written as XML); it is written as JSON, or `406` with
+  `ReturnHttpNotAcceptable`.
+- Caching: an envelope written as XML (an XML output formatter picked through `Accept`) or compressed by
+  `UseResponseCompression()` placed inside the cache was stored although a hit cannot refresh it: hits replayed the
+  `requestId`, `timestamp` and `correlationId` of the request that filled the cache, so a client got another client's
+  correlation id in the body next to its own in the header. Such envelopes are no longer stored.
 - OpenAPI: the Swashbuckle schema filter crashed because its options were not registered; registration overloads were
   ambiguous (CS0121) in Swashbuckle, NSwag and Scalar; NSwag wrapped non-API endpoints and added fake 400/401 responses;
   Scalar ignored the route pattern and overwrote the document title.

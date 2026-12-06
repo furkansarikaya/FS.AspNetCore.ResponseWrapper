@@ -50,8 +50,8 @@ app.Run();
 - `UseResponseWrapperCaching()` adds the metadata-refresh middleware **and** `UseOutputCache()`, so they cannot be
   misordered. Do not call `UseOutputCache()` yourself. It throws if `AddResponseWrapperCaching()` was not called.
 - Order: `UseExceptionHandler → UseRouting → UseCors → UseAuthentication → UseAuthorization → UseResponseWrapperCaching →
-  endpoints`. Put response compression (`UseResponseCompression`) before it, outside the cache: a cache that stores
-  compressed bodies cannot refresh their metadata, so hits would replay the stored `requestId` and `timestamp`.
+  endpoints`. Put response compression (`UseResponseCompression`) before it, outside the cache: the wrapper cannot
+  refresh the metadata of a compressed body, so envelopes compressed inside the cache are never stored.
 
 ## Opting endpoints in
 
@@ -190,11 +190,13 @@ The policy decides on its own, whatever other Output Caching policies are in fro
 | responses with `Set-Cookie` | per-client state |
 | `Cache-Control: no-store` or `private` on the response | explicit opt-out |
 | envelopes with `success: false` | errors are never cached, even with status 200 |
+| envelopes written as anything but uncompressed JSON (XML picked through `Accept`, compression inside the cache) | a hit could not refresh their `requestId`, `timestamp` and `correlationId` |
 
 A request with `Cache-Control: no-store` is not stored either, but an entry that is already cached is still served to
 it.
 
-Every query parameter varies the cache key (`?page=1` and `?page=2` are separate entries).
+Every query parameter varies the cache key (`?page=1` and `?page=2` are separate entries). The `Accept` header does
+not: with an XML output formatter registered, only the JSON envelope is stored, and a hit serves it to every client.
 
 ## Per-user caching
 

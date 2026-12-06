@@ -9,6 +9,14 @@ public sealed record Product(int Calls, string Name, string Note, decimal Price)
 
 public sealed record UserView(int Calls, string? User);
 
+/// <summary>A class the XML formatters can write (records without a parameterless constructor fall back to JSON).</summary>
+public sealed class Part
+{
+    public int Calls { get; set; }
+
+    public string? Name { get; set; }
+}
+
 /// <summary>
 /// A type an application lists in <c>ExcludedTypes</c> whose JSON looks like an envelope: a root <c>success</c> and a
 /// root <c>metadata</c> object of its own.
@@ -77,6 +85,9 @@ public sealed class CachedController(CallCounter calls, TimeProvider time) : Con
     [HttpGet("no-etag")]
     [OutputCache(PolicyName = TestPolicies.NoETag)]
     public Product NoETag() => new(calls.Increment(), "NoETag", "", 0m);
+
+    [HttpGet("part")]
+    public Part GetPart() => new() { Calls = calls.Increment(), Name = "bolt" };
 
     [HttpGet("with-etag")]
     public Product WithETag()

@@ -821,6 +821,49 @@ public sealed class ErrorPathTests
         response.Json.GetProperty("statusCode").GetString().ShouldBe("BAD_REQUEST");
     }
 
+    [Theory]
+    [InlineData("/result/not-found")]
+    [InlineData("/not-found-empty")]
+    [InlineData("/timeout")]
+    public async Task ProblemDetailsFormat_MvcResultFailureHadCharsetUnlikeExceptionPath_SendsSameContentType(string path)
+    {
+        await using var app = await StartProblemDetailsAppAsync();
+
+        var response = await app.GetAsync(Base + path);
+
+        response.ContentType.ShouldBe("application/problem+json");
+    }
+
+    [Theory]
+    [InlineData("/result/not-found", 404)]
+    [InlineData("/timeout", 408)]
+    public async Task ProblemDetailsFormat_AcceptXml_WritesTheSameJsonProblemAsForJsonClients(string path, int status)
+    {
+        await using var app = await StartProblemDetailsAppAsync();
+
+        var response = await app.GetAsync(Base + path, r => r.Headers.Add("Accept", "application/xml"));
+
+        ((int)response.StatusCode).ShouldBe(status);
+        response.ContentType.ShouldBe("application/problem+json");
+        var json = response.Json;
+        json.GetProperty("type").GetString().ShouldStartWith("https://tools.ietf.org/html/rfc9110#section-15.5.");
+        json.GetProperty("status").GetInt32().ShouldBe(status);
+        json.GetProperty("traceId").GetString().ShouldNotBeNullOrEmpty();
+        json.GetProperty("code").GetString().ShouldNotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task ProblemDetailsFormat_AcceptXml_AppliesCustomizeProblemDetails()
+    {
+        await using var app = await TestApp.StartAsync(
+            o => o.ErrorFormat = ErrorResponseFormat.ProblemDetails,
+            configureServices: s => s.AddProblemDetails(p => p.CustomizeProblemDetails = c => c.ProblemDetails.Extensions["app"] = "custom"));
+
+        var response = await app.GetAsync($"{Base}/timeout", r => r.Headers.Add("Accept", "application/xml"));
+
+        response.Json.GetProperty("app").GetString().ShouldBe("custom");
+    }
+
     private static Task<TestApp> StartProblemDetailsAppAsync() =>
         TestApp.StartAsync(o => o.ErrorFormat = ErrorResponseFormat.ProblemDetails);
 }

@@ -67,6 +67,14 @@ internal sealed class CacheRequestState(
     /// </summary>
     public string? IssuedETag { get; set; }
 
+    /// <summary>
+    /// The response is an envelope a hit could not refresh: the core wrote it, but the stored bytes are not UTF-8 JSON
+    /// (an XML output formatter picked through <c>Accept</c>, or response compression placed inside caching). Stored, it
+    /// would replay the request id, timestamp and correlation id of the request that filled the cache.
+    /// </summary>
+    public bool IsEnvelopeNotRewritable =>
+        _isEnvelope && (!IsJson(HttpContext.Response.ContentType) || IsEncoded(HttpContext.Response.Headers.ContentEncoding));
+
     public bool IsAttached => CacheContext is not null;
 
     /// <summary>Takes over the response body so a hit can be rewritten and a miss inspected before it is stored.</summary>
@@ -167,7 +175,8 @@ internal sealed class CacheRequestState(
 
     /// <summary>
     /// Whether the response may be stored: a <c>200</c> with no <c>Set-Cookie</c>, no <c>no-store</c> / <c>private</c>
-    /// directive, no user who signed in during the request and no <c>success: false</c> envelope.
+    /// directive, no user who signed in during the request, no <c>success: false</c> envelope and no envelope a hit could
+    /// not refresh.
     /// </summary>
     public bool MayStore()
     {
@@ -179,7 +188,8 @@ internal sealed class CacheRequestState(
             && !HeaderUtilities.ContainsCacheDirective(response.Headers.CacheControl, CacheControlHeaderValue.PrivateString)
             && !HeaderUtilities.ContainsCacheDirective(HttpContext.Request.Headers.CacheControl, CacheControlHeaderValue.NoStoreString)
             && (WasAuthenticated || !ResponseWrapperCachePolicy.IsAuthenticated(HttpContext.User))
-            && !IsFailureEnvelope;
+            && !IsFailureEnvelope
+            && !IsEnvelopeNotRewritable;
     }
 
     /// <summary>Removes the issued <c>ETag</c>, unless the application has replaced it with its own.</summary>
@@ -190,6 +200,19 @@ internal sealed class CacheRequestState(
         {
             headers.Remove(HeaderNames.ETag);
         }
+    }
+
+    private static bool IsEncoded(StringValues contentEncoding)
+    {
+        foreach (var coding in contentEncoding)
+        {
+            if (!string.IsNullOrWhiteSpace(coding) && !coding.Trim().Equals("identity", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>UTF-8 JSON: <c>application/json</c> or a <c>+json</c> media type without a non-UTF-8 charset.</summary>

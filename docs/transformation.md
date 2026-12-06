@@ -154,6 +154,9 @@ With `EnableFieldSelection = true`, clients can ask for a subset of `data`:
   `TypeDiscriminatorPropertyName` (not starting with `$`) must be selected like any other field.
 - Unknown fields are ignored: a field can legitimately be absent (a `null` omitted by the serializer, a derived type).
 - An empty parameter returns every field.
+- A selection is always written as JSON: an MVC output formatter that does not write with the application's JSON
+  options (XML, Newtonsoft.Json) declines it, so `Accept: application/xml` with `?fields=` gets the selected fields as
+  JSON, or `406` when `ReturnHttpNotAcceptable` is set.
 - Only wrapped success responses are affected; `metadata` and error responses are never pruned.
 
 Invalid requests get a 400 `BAD_REQUEST` error envelope:

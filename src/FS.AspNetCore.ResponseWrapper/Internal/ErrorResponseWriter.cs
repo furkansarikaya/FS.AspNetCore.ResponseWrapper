@@ -1,10 +1,11 @@
+using System.Diagnostics;
 using FS.AspNetCore.ResponseWrapper.Context;
 using FS.AspNetCore.ResponseWrapper.Errors;
 using FS.AspNetCore.ResponseWrapper.Models;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
-using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -110,30 +111,37 @@ internal sealed class ErrorResponseWriter(
         Exception? exception)
     {
         ResponseTelemetry.RecordError(httpContext, error, _options);
-        var problem = CreateProblemDetails(httpContext, error, overrides);
+        var context = new ProblemDetailsContext
+        {
+            HttpContext = httpContext,
+            ProblemDetails = CreateProblemDetails(httpContext, error, overrides),
+            Exception = exception,
+        };
+
         var service = httpContext.RequestServices.GetService<IProblemDetailsService>();
-        if (service is not null && await TryWriteAsync(service, httpContext, problem, exception))
+        if (service is not null && await TryWriteAsync(service, context))
         {
             return;
         }
 
-        await httpContext.Response.WriteAsJsonAsync(problem, options: null, ProblemJson, httpContext.RequestAborted);
+        // No writer accepts the request (an Accept header without a JSON media type): write the JSON the default
+        // writer writes for every other client, so the body does not depend on the Accept header.
+        ApplyDefaults(context);
+        await httpContext.Response.WriteAsJsonAsync(context.ProblemDetails, options: null, ProblemJson, httpContext.RequestAborted);
     }
 
     /// <summary>
-    /// Writes through the application's <see cref="IProblemDetailsService"/>. MVC's writer claims every controller
-    /// endpoint but writes nothing for controllers without <c>[ApiController]</c>; for those the endpoint is hidden
-    /// while writing, so the default writer runs, as it does for the exception handler (which clears the endpoint).
+    /// Writes through the application's <see cref="IProblemDetailsService"/>, with the endpoint hidden for MVC
+    /// controllers. MVC's writer claims <c>[ApiController]</c> endpoints and negotiates through the output formatters
+    /// (<c>application/problem+json; charset=utf-8</c>, <c>application/problem+xml</c>), and writes nothing for other
+    /// controllers; the exception handler clears the endpoint before handlers run, so exceptions always get the default
+    /// writer. Hiding it here gives a <c>Result</c> failure or an MVC error result the response an exception gets.
     /// </summary>
-    private static async ValueTask<bool> TryWriteAsync(
-        IProblemDetailsService service,
-        HttpContext httpContext,
-        ProblemDetails problem,
-        Exception? exception)
+    private static async ValueTask<bool> TryWriteAsync(IProblemDetailsService service, ProblemDetailsContext context)
     {
+        var httpContext = context.HttpContext;
         var endpoint = httpContext.GetEndpoint();
-        var hideEndpoint = endpoint?.Metadata.GetMetadata<ControllerAttribute>() is not null
-            && endpoint.Metadata.GetMetadata<IApiBehaviorMetadata>() is null;
+        var hideEndpoint = endpoint?.Metadata.GetMetadata<ControllerAttribute>() is not null;
         if (hideEndpoint)
         {
             httpContext.SetEndpoint(null);
@@ -141,12 +149,7 @@ internal sealed class ErrorResponseWriter(
 
         try
         {
-            return await service.TryWriteAsync(new ProblemDetailsContext
-            {
-                HttpContext = httpContext,
-                ProblemDetails = problem,
-                Exception = exception,
-            });
+            return await service.TryWriteAsync(context);
         }
         finally
         {
@@ -155,6 +158,18 @@ internal sealed class ErrorResponseWriter(
                 httpContext.SetEndpoint(endpoint);
             }
         }
+    }
+
+    /// <summary>
+    /// What the default problem details writer adds: <c>type</c> and <c>title</c> for the status, <c>traceId</c> and the
+    /// application's <see cref="ProblemDetailsOptions.CustomizeProblemDetails"/>.
+    /// </summary>
+    private static void ApplyDefaults(ProblemDetailsContext context)
+    {
+        var httpContext = context.HttpContext;
+        _ = TypedResults.Problem(context.ProblemDetails); // Fills type and title of the instance it is given.
+        context.ProblemDetails.Extensions.TryAdd("traceId", Activity.Current?.Id ?? httpContext.TraceIdentifier);
+        httpContext.RequestServices.GetService<IOptions<ProblemDetailsOptions>>()?.Value.CustomizeProblemDetails?.Invoke(context);
     }
 
     private ProblemDetails CreateProblemDetails(HttpContext httpContext, ErrorDescriptor error, EnvelopeOverrides? overrides)

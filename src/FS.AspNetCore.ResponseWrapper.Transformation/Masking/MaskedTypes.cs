@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Text.Json.Nodes;
 
 namespace FS.AspNetCore.ResponseWrapper.Transformation.Masking;
 
@@ -8,6 +9,8 @@ namespace FS.AspNetCore.ResponseWrapper.Transformation.Masking;
 /// Whether a type can carry a <see cref="MaskAttribute"/> value anywhere in its declared graph: its public properties and
 /// fields, constructor parameters (records), collection elements and dictionary values, at any depth. Computed once per
 /// root type with reflection and cached; members typed <see cref="object"/> are not followed.
+/// A <see cref="JsonNode"/> anywhere in the graph counts too: <c>?fields=</c> turns the data into one, it is already
+/// masked JSON, and only System.Text.Json can write it.
 /// </summary>
 internal static class MaskedTypes
 {
@@ -18,6 +21,11 @@ internal static class MaskedTypes
     // Only the root result is cached: a type cut short by a cycle could otherwise be cached as unmasked.
     private static bool Walk(Type type, HashSet<Type> visited)
     {
+        if (typeof(JsonNode).IsAssignableFrom(type))
+        {
+            return true;
+        }
+
         if (IsLeaf(type) || !visited.Add(type))
         {
             return false;

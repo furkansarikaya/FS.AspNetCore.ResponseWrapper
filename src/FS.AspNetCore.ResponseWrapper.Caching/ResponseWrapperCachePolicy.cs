@@ -21,7 +21,8 @@ namespace FS.AspNetCore.ResponseWrapper.Caching;
 /// <item>no request with an <c>Authorization</c> header or an authenticated user, unless
 /// <see cref="ResponseWrapperCachePolicyOptions.VaryByUser"/> caches them per user;</item>
 /// <item>only <c>200</c> responses without <c>Set-Cookie</c> and without <c>Cache-Control: no-store</c>/<c>private</c>
-/// (request <c>no-store</c> also prevents storing), and never a <c>success: false</c> envelope.</item>
+/// (request <c>no-store</c> also prevents storing), never a <c>success: false</c> envelope, and never an envelope written
+/// in another format than JSON (XML through <c>Accept</c>), whose request metadata a hit could not refresh.</item>
 /// </list>
 /// Requires <c>app.UseResponseWrapperCaching()</c>; under a bare <c>app.UseOutputCache()</c> it logs an error and disables
 /// caching, because a hit would replay the stored request metadata.

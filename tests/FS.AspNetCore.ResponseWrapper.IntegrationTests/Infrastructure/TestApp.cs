@@ -110,7 +110,12 @@ public sealed class TestApp : IAsyncDisposable
     {
         using var response = await Client.SendAsync(request, TestContext.Current.CancellationToken);
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        return new TestResponse(response.StatusCode, body, response.Headers, response.Content.Headers.ContentType?.MediaType);
+        return new TestResponse(
+            response.StatusCode,
+            body,
+            response.Headers,
+            response.Content.Headers.ContentType?.MediaType,
+            response.Content.Headers.ContentType?.ToString());
     }
 
     public async ValueTask DisposeAsync()
@@ -124,7 +129,8 @@ public sealed record TestResponse(
     HttpStatusCode StatusCode,
     string Body,
     System.Net.Http.Headers.HttpResponseHeaders Headers,
-    string? MediaType)
+    string? MediaType,
+    string? ContentType = null)
 {
     public JsonElement Json => JsonElement.Parse(Body);
 

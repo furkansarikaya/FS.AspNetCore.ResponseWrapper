@@ -100,7 +100,8 @@ httpContext.Items["QueryStats"] = new Dictionary<string, object>
 
 `Items["QueryStats"]` must be an `IDictionary<string, object>`. The numeric entries may be any `IConvertible` number;
 missing or non-numeric ones are `0`, and a value outside the field's range (`int` for the counts, `long` for the time)
-is clamped to it, so statistics never fail the response. `ExecutedQueries` must be a `string[]` (other collection types are ignored). Without the item,
+is clamped to it, so statistics never fail the response. `ExecutedQueries` must be a `string[]`; without one (or with another collection type) `executedQueries` is omitted, like
+every other `null` in the envelope. Without the item,
 `metadata.query` is omitted.
 
 Avoid `ExecutedQueries` in production: SQL text can reveal schema details.

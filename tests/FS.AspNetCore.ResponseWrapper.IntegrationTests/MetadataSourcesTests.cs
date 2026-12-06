@@ -34,6 +34,17 @@ public sealed class MetadataSourcesTests
     }
 
     [Fact]
+    public async Task QueryStatistics_WithoutExecutedQueries_OmitsTheFieldInsteadOfWritingNull()
+    {
+        await using var app = await StartWithStatsAsync(new Dictionary<string, object> { ["QueriesCount"] = 1 });
+
+        var response = await app.GetAsync("/stats");
+
+        Query(response).TryGetProperty("executedQueries", out _).ShouldBeFalse();
+        response.Body.ShouldNotContain("null");
+    }
+
+    [Fact]
     public async Task QueryStatistics_MissingEntriesAndOtherQueryCollection_AreZeroAndNull()
     {
         await using var app = await StartWithStatsAsync(new Dictionary<string, object>
@@ -45,7 +56,7 @@ public sealed class MetadataSourcesTests
         var response = await app.GetAsync("/stats");
 
         Query(response).GetRawText().ShouldBe(
-            """{"databaseQueriesCount":4,"databaseExecutionTimeMs":0,"cacheHits":0,"cacheMisses":0,"executedQueries":null}""");
+            """{"databaseQueriesCount":4,"databaseExecutionTimeMs":0,"cacheHits":0,"cacheMisses":0}""");
     }
 
     [Fact]
@@ -63,7 +74,7 @@ public sealed class MetadataSourcesTests
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         Query(response).GetRawText().ShouldBe(
-            $$"""{"databaseQueriesCount":{{int.MaxValue}},"databaseExecutionTimeMs":{{long.MaxValue}},"cacheHits":{{int.MinValue}},"cacheMisses":0,"executedQueries":null}""");
+            $$"""{"databaseQueriesCount":{{int.MaxValue}},"databaseExecutionTimeMs":{{long.MaxValue}},"cacheHits":{{int.MinValue}},"cacheMisses":0}""");
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -61,11 +62,16 @@ public sealed class DefaultsTestApp : IAsyncDisposable
         return new DefaultsTestApp(app, time);
     }
 
-    public async Task<Reply> GetAsync(string url)
+    public Task<Reply> GetAsync(string url, Action<HttpRequestMessage>? configure = null) =>
+        SendAsync(HttpMethod.Get, url, configure);
+
+    public async Task<Reply> SendAsync(HttpMethod method, string url, Action<HttpRequestMessage>? configure = null)
     {
-        using var response = await Client.GetAsync(url, TestContext.Current.CancellationToken);
+        using var request = new HttpRequestMessage(method, url);
+        configure?.Invoke(request);
+        using var response = await Client.SendAsync(request, TestContext.Current.CancellationToken);
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        return new Reply(response.StatusCode, body);
+        return new Reply(response.StatusCode, body, response.Headers, response.Content.Headers.ContentType?.ToString());
     }
 
     public async ValueTask DisposeAsync()
@@ -75,8 +81,15 @@ public sealed class DefaultsTestApp : IAsyncDisposable
     }
 }
 
-public sealed record Reply(HttpStatusCode StatusCode, string Body)
+public sealed record Reply(
+    HttpStatusCode StatusCode,
+    string Body,
+    HttpResponseHeaders? Headers = null,
+    string? ContentType = null)
 {
+    public string? Header(string name) =>
+        Headers is not null && Headers.TryGetValues(name, out var values) ? string.Join(",", values) : null;
+
     public JsonElement Json => JsonElement.Parse(Body);
 
     public JsonElement Data => Json.GetProperty("data");
